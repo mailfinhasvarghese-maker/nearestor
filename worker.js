@@ -181,7 +181,13 @@ export default {
     }
 
     try {
-      await ensureSchema(env.DB);
+      // The public provider-list endpoint uses an already-provisioned schema.
+      // Skip the full schema bootstrap on this hot read path so a fresh Worker
+      // isolate does not wait for many D1 DDL checks before returning listings.
+      // Keep schema initialization enabled for all other API routes.
+      if (!(request.method === "GET" && path === "/api/providers")) {
+        await ensureSchema(env.DB);
+      }
       // Protected schema inspection for safe, non-destructive upgrades.
       if (path === "/api/admin/schema" && request.method === "GET") {
         if (!env.ADMIN_API_KEY) {
