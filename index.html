@@ -1668,7 +1668,7 @@ function categoryIconSvg(category){
 async function loadCategories(){
   const filter=$('catFilter'),cards=$('categoryCards');
   try{
-    const response=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/categories');
+    const response=await fetch('https://api.nearestor.com/api/categories');
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||'Could not load categories');
     serviceCategories=Array.isArray(result.categories)?result.categories:[];
@@ -1846,7 +1846,7 @@ async function loadProviders() {
 
   try {
     const response = await fetch(
-      'https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/providers'
+      'https://api.nearestor.com/api/providers'
     );
 
     const result = await response.json();
@@ -1876,7 +1876,7 @@ async function loadProviders() {
 
   return {
     id: Number(p.id),
-    images: (p.images || []).slice(0,5).map(img => ({id:Number(img.id),url:'https://kerala-marketplace-api-v2.abmg-events.workers.dev'+img.url})),
+    images: (p.images || []).slice(0,5).map(img => ({id:Number(img.id),url:'https://api.nearestor.com'+img.url})),
     name: p.business_name || 'Local provider',
     category,
     categorySlug: slug,
@@ -1977,7 +1977,7 @@ async function loadPublishedReviews(providerId) {
   const target = $('publishedReviews');
   target.innerHTML = '<p>Loading published reviews…</p>';
   try {
-    const response = await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/provider-reviews?provider_id=' + encodeURIComponent(providerId));
+    const response = await fetch('https://api.nearestor.com/api/provider-reviews?provider_id=' + encodeURIComponent(providerId));
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load reviews.');
     const reviews = result.reviews || [];
@@ -2028,7 +2028,7 @@ function configureSocialAuth(){
 async function completeSocialSignIn(provider,idToken){
  const status=$('authProviderStatus');status.textContent='Verifying your '+provider+' account…';
  try{
-  const response=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/auth/oauth/'+provider,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});
+  const response=await fetch('https://api.nearestor.com/api/auth/oauth/'+provider,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Sign-in failed.');
   authToken=result.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=result.account;accountLanguageActive=true;
   if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);
@@ -2040,7 +2040,7 @@ async function completeSocialSignIn(provider,idToken){
 
 async function refreshAccount(){
   if(!authToken){currentAccount=null;accountLanguageActive=false;try{window.nattukaarSetLanguage(sessionStorage.getItem('nattukaar-guest-language')||'en');}catch(e){window.nattukaarSetLanguage('en');}updateAuthButtons();return;}
-  try{const r=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/auth/me',{headers:authHeaders()});const d=await r.json();if(!r.ok)throw Error(d.error);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}}
+  try{const r=await fetch('https://api.nearestor.com/api/auth/me',{headers:authHeaders()});const d=await r.json();if(!r.ok)throw Error(d.error);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}}
   catch(e){authToken='';localStorage.removeItem('nattukaar_token');currentAccount=null;accountLanguageActive=false;try{window.nattukaarSetLanguage(sessionStorage.getItem('nattukaar-guest-language')||'en');}catch(err){window.nattukaarSetLanguage('en');}updateAuthButtons();}
 }
 async function openAccount(){
@@ -2048,7 +2048,7 @@ async function openAccount(){
   $('accountTitle').textContent=false?'Provider dashboard':'My bookings';$('accountSubtitle').textContent=(false?'Hi, ':'Signed in as ')+(currentAccount.display_name||currentAccount.email)+' · '+currentAccount.email;$('accountContent').innerHTML='<p>Loading bookings…</p>';$('accountBg').classList.add('open');document.body.style.overflow='hidden';
   try{
     const path='/api/customer/bookings';
-    const r=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev'+path,{headers:authHeaders()});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not load bookings.');
+    const r=await fetch('https://api.nearestor.com'+path,{headers:authHeaders()});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not load bookings.');
     const bookings=d.bookings||[];
     $('accountContent').innerHTML=bookings.length?bookings.map(function(b){
       let html='<article style="border:1px solid var(--line);border-radius:14px;padding:15px;margin:12px 0;background:#fff"><strong>'+(false?'Booking #'+esc(b.id):esc(b.business_name||('Booking #'+b.id)))+'</strong><p style="font-size:12px;line-height:1.8">Status: <b>'+esc(b.status)+'</b><br>Booking #'+esc(b.id)+' · '+esc(b.service_date||'Date not set')+'<br>Location: '+esc(b.service_location||'Not provided')+'<br>Details: '+esc(b.details||'No extra details')+'</p>';
@@ -2073,22 +2073,22 @@ async function openAccount(){
     }).join(''):'<p>No direct bookings yet.</p>';
     if(currentAccount.role==='provider') $('accountContent').insertAdjacentHTML('afterbegin','<p><a class="btn primary" href="/provider-dashboard.html">Open provider dashboard</a></p>');
     if(true){
-      const sr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/customer/service-requests',{headers:authHeaders()});
+      const sr=await fetch('https://api.nearestor.com/api/customer/service-requests',{headers:authHeaders()});
       const sd=await sr.json();if(!sr.ok)throw Error(sd.error||'Could not load service requests.');
       const requests=sd.requests||[];
       let section='<section style="margin-top:18px"><h3>Instant service requests</h3>';
       if(!requests.length)section+='<p>No instant requests yet.</p>';
       section+=requests.map(r=>'<article style="border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;background:#fff"><strong>'+esc(r.category_name)+' · Request #'+r.id+'</strong><p style="font-size:12px;line-height:1.8">Status: <b>'+esc(r.status)+'</b><br>Location: '+esc(r.service_location)+'<br>Preferred date: '+esc(r.service_date||'Flexible')+'<br>'+esc(r.details)+'</p><div>'+r.providers.map(p=>'<div style="border-top:1px solid var(--line);padding:10px 0"><b>'+esc(p.business_name)+'</b> · '+esc(p.status)+(p.quote!==null?' · Quote: '+Number(p.quote).toLocaleString():'')+(p.quote_note?'<p>'+esc(p.quote_note)+'</p>':'')+(p.status==='interested'&&!p.selected&&r.status==='open'?'<button class="btn primary" data-select-request="'+r.id+'" data-select-provider="'+p.provider_id+'">Choose this provider</button>':'')+(p.selected?'<p><b>Selected provider</b></p>':'')+'</div>').join('')+'</div></article>').join('');
       $('accountContent').insertAdjacentHTML('beforeend',section+'</section>');
-      $('accountContent').querySelectorAll('[data-select-request]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/customer/service-request-select',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({request_id:Number(btn.dataset.selectRequest),provider_id:Number(btn.dataset.selectProvider)})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast(dd.message||'Provider selected.');openAccount();}catch(err){toast(err.message);btn.disabled=false;}}));
+      $('accountContent').querySelectorAll('[data-select-request]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const rr=await fetch('https://api.nearestor.com/api/customer/service-request-select',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({request_id:Number(btn.dataset.selectRequest),provider_id:Number(btn.dataset.selectProvider)})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast(dd.message||'Provider selected.');openAccount();}catch(err){toast(err.message);btn.disabled=false;}}));
     }
-    $('accountContent').querySelectorAll('form[data-quote]').forEach(function(form){form.addEventListener('submit',async function(e){e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/provider/booking-quote',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.quote),quote:Number(form.elements.quote.value),note:form.elements.note.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Payment offer sent to customer.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
-    $('accountContent').querySelectorAll('form[data-counter]').forEach(function(form){form.addEventListener('submit',async function(e){e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/customer/booking-counter-offer',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.counter),offer:Number(form.elements.offer.value),note:form.elements.note.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Counter-offer sent to provider.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
-    $('accountContent').querySelectorAll('[data-status]').forEach(function(btn){btn.addEventListener('click',async function(){btn.disabled=true;try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/provider/booking-status',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(btn.dataset.id),status:btn.dataset.status})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Booking updated: '+dd.status);openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
-    $('accountContent').querySelectorAll('form[data-rate]').forEach(function(form){form.querySelectorAll('[data-star]').forEach(function(star){star.addEventListener('click',function(){const value=Number(star.dataset.star);form.elements.rating.value=String(value);form.querySelectorAll('[data-star]').forEach(function(item){const selected=Number(item.dataset.star)<=value;item.classList.toggle('selected',selected);item.setAttribute('aria-checked',Number(item.dataset.star)===value?'true':'false');});form.querySelector('[data-rating-label]').textContent=value+' out of 5 — '+(['','Poor','Fair','Good','Very good','Excellent'][value]);});});form.addEventListener('submit',async function(e){e.preventDefault();if(!Number(form.elements.rating.value)){toast('Please select a star rating.');return;}const btn=form.querySelector('button[type="submit"]');btn.disabled=true;try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/reviews',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.rate),rating:Number(form.elements.rating.value),review_text:form.elements.review_text.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Your review is now published.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
+    $('accountContent').querySelectorAll('form[data-quote]').forEach(function(form){form.addEventListener('submit',async function(e){e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;try{const rr=await fetch('https://api.nearestor.com/api/provider/booking-quote',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.quote),quote:Number(form.elements.quote.value),note:form.elements.note.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Payment offer sent to customer.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
+    $('accountContent').querySelectorAll('form[data-counter]').forEach(function(form){form.addEventListener('submit',async function(e){e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;try{const rr=await fetch('https://api.nearestor.com/api/customer/booking-counter-offer',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.counter),offer:Number(form.elements.offer.value),note:form.elements.note.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Counter-offer sent to provider.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
+    $('accountContent').querySelectorAll('[data-status]').forEach(function(btn){btn.addEventListener('click',async function(){btn.disabled=true;try{const rr=await fetch('https://api.nearestor.com/api/provider/booking-status',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(btn.dataset.id),status:btn.dataset.status})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Booking updated: '+dd.status);openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
+    $('accountContent').querySelectorAll('form[data-rate]').forEach(function(form){form.querySelectorAll('[data-star]').forEach(function(star){star.addEventListener('click',function(){const value=Number(star.dataset.star);form.elements.rating.value=String(value);form.querySelectorAll('[data-star]').forEach(function(item){const selected=Number(item.dataset.star)<=value;item.classList.toggle('selected',selected);item.setAttribute('aria-checked',Number(item.dataset.star)===value?'true':'false');});form.querySelector('[data-rating-label]').textContent=value+' out of 5 — '+(['','Poor','Fair','Good','Very good','Excellent'][value]);});});form.addEventListener('submit',async function(e){e.preventDefault();if(!Number(form.elements.rating.value)){toast('Please select a star rating.');return;}const btn=form.querySelector('button[type="submit"]');btn.disabled=true;try{const rr=await fetch('https://api.nearestor.com/api/reviews',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({booking_request_id:Number(form.dataset.rate),rating:Number(form.elements.rating.value),review_text:form.elements.review_text.value.trim()})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error);toast('Your review is now published.');openAccount();}catch(e){toast(e.message);btn.disabled=false;}});});
     $('accountContent').insertAdjacentHTML('beforeend','<section class="account-language-settings"><h3>Language settings</h3><p>Choose the language used across Nearestor on your account.</p><label for="accountLanguageSelect">Preferred language</label><select id="accountLanguageSelect"><option value="en">English</option><option value="ml">മലയാളം</option><option value="hi">हिन्दी</option></select><p id="accountLanguageStatus" role="status"></p></section>');
     $('accountLanguageSelect').value=currentAccount.language||'en';
-    $('accountLanguageSelect').addEventListener('change',async function(){const select=this,status=$('accountLanguageStatus');select.disabled=true;status.textContent='Saving…';try{const rr=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/account/language',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({language:select.value})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error||'Could not save language.');currentAccount.language=dd.language;accountLanguageActive=true;window.nattukaarSetLanguage(dd.language);status.textContent='Language preference saved.';}catch(err){status.textContent=err.message;select.value=currentAccount.language||'en';}finally{select.disabled=false;}});
+    $('accountLanguageSelect').addEventListener('change',async function(){const select=this,status=$('accountLanguageStatus');select.disabled=true;status.textContent='Saving…';try{const rr=await fetch('https://api.nearestor.com/api/account/language',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({language:select.value})});const dd=await rr.json();if(!rr.ok)throw Error(dd.error||'Could not save language.');currentAccount.language=dd.language;accountLanguageActive=true;window.nattukaarSetLanguage(dd.language);status.textContent='Language preference saved.';}catch(err){status.textContent=err.message;select.value=currentAccount.language||'en';}finally{select.disabled=false;}});
   }catch(e){$('accountContent').textContent=e.message;}
 }
 
@@ -2444,19 +2444,19 @@ $('authSwitch').addEventListener('click',function(){openAuth(authMode==='registe
 $('guestLanguageButton').addEventListener('click',function(){const menu=$('guestLanguageMenu');menu.hidden=!menu.hidden;});
 document.querySelectorAll('[data-guest-language]').forEach(function(button){button.addEventListener('click',function(){const lang=button.dataset.guestLanguage;window.nattukaarSetLanguage(lang);try{sessionStorage.setItem('nattukaar-guest-language',lang);}catch(e){}$('guestLanguageMenu').hidden=true;});});
 document.addEventListener('click',function(event){const control=$('guestLanguageControl');if(control&&!control.contains(event.target))$('guestLanguageMenu').hidden=true;});
-$('saveRegistrationLanguage').addEventListener('click',async function(){const button=this,status=$('registrationLanguageMessage'),language=$('registrationLanguageSelect').value;button.disabled=true;status.textContent='Saving your language preference…';try{const response=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/account/language',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({language})});const result=await response.json();if(!response.ok)throw Error(result.error||'Could not save language preference.');if(currentAccount)currentAccount.language=result.language||language;accountLanguageActive=true;window.nattukaarSetLanguage(result.language||language);$('registrationLanguageBg').classList.remove('open');document.body.style.overflow='';toast('Language preference saved.');}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
+$('saveRegistrationLanguage').addEventListener('click',async function(){const button=this,status=$('registrationLanguageMessage'),language=$('registrationLanguageSelect').value;button.disabled=true;status.textContent='Saving your language preference…';try{const response=await fetch('https://api.nearestor.com/api/account/language',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({language})});const result=await response.json();if(!response.ok)throw Error(result.error||'Could not save language preference.');if(currentAccount)currentAccount.language=result.language||language;accountLanguageActive=true;window.nattukaarSetLanguage(result.language||language);$('registrationLanguageBg').classList.remove('open');document.body.style.overflow='';toast('Language preference saved.');}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
 
 $('authForm').addEventListener('submit',async function(e){
  e.preventDefault();const btn=$('authSubmit');btn.disabled=true;
  try{const payload={email:$('auth_email').value.trim(),password:$('auth_password').value};const registering=authMode==='register';if(registering){payload.display_name=$('auth_displayName').value.trim();}
- const r=await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/auth/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');
+ const r=await fetch('https://api.nearestor.com/api/auth/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');
  authToken=d.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();closeAuth();
  if(registering){$('registrationLanguageSelect').value=currentAccount.language||'en';$('registrationLanguageMessage').textContent='You can change this later from Account settings.';$('registrationLanguageBg').classList.add('open');document.body.style.overflow='hidden';}
  toast(registering?'Account created successfully.':'Signed in successfully.');
  if(pendingProvider){const p=pendingProvider;pendingProvider=null;openModal('booking',p);}
  }catch(err){$('authMessage').textContent=err.message;}finally{btn.disabled=false;}
 });
-$('signOut').addEventListener('click',async function(){try{await fetch('https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/auth/logout',{method:'POST',headers:authHeaders()});}catch(e){}authToken='';currentAccount=null;accountLanguageActive=false;localStorage.removeItem('nattukaar_token');try{window.nattukaarSetLanguage(sessionStorage.getItem('nattukaar-guest-language')||'en');}catch(e){window.nattukaarSetLanguage('en');}updateAuthButtons();$('accountBg').classList.remove('open');document.body.style.overflow='';toast('Signed out.');});
+$('signOut').addEventListener('click',async function(){try{await fetch('https://api.nearestor.com/api/auth/logout',{method:'POST',headers:authHeaders()});}catch(e){}authToken='';currentAccount=null;accountLanguageActive=false;localStorage.removeItem('nattukaar_token');try{window.nattukaarSetLanguage(sessionStorage.getItem('nattukaar-guest-language')||'en');}catch(e){window.nattukaarSetLanguage('en');}updateAuthButtons();$('accountBg').classList.remove('open');document.body.style.overflow='';toast('Signed out.');});
 
 // Removed obsolete listener for the deleted duplicate header search form.
 $('searchForm').addEventListener('submit', e => {
@@ -2646,9 +2646,9 @@ $('requestForm').addEventListener('submit', async e => {
       };
 
   const endpoint = isProvider
-    ? 'https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/provider-register'
-    : isInstant ? 'https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/service-requests'
-    : 'https://kerala-marketplace-api-v2.abmg-events.workers.dev/api/booking-requests';
+    ? 'https://api.nearestor.com/api/provider-register'
+    : isInstant ? 'https://api.nearestor.com/api/service-requests'
+    : 'https://api.nearestor.com/api/booking-requests';
 
   try {
     const response = await fetch(endpoint, {
