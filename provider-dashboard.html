@@ -121,7 +121,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 </nav><footer><div class="wrap">Nattukaar · Kerala Local Marketplace</div></footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const API='https://kerala-marketplace-api-v2.abmg-events.workers.dev';
+const API='https://api.nearestor.com';
 const $=id=>document.getElementById(id);
 let token=localStorage.getItem('nattukaar_token')||'', account=null, bookings=[];
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
