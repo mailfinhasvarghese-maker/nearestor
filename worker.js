@@ -803,7 +803,7 @@ export default {
       if (path === "/api/delivery/team" && request.method === "POST") {
         const access=await getDeliveryMembership(request,env.DB);
         if(access.error)return respond({error:access.error},access.status);
-        if(access.membership.role!=="owner")return respond({error:"Only the partner owner can add team accounts."},403);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can add team accounts."},403);
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase(), name=String(body.display_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), password=String(body.password||""), role=String(body.role||"").toLowerCase();
         if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!["manager","dispatcher","delivery_person"].includes(role))return respond({error:"Provide a valid email, name and supported team role."},400);
         let account=await env.DB.prepare("SELECT id,role FROM user_accounts WHERE email=?").bind(email).first(), accountId=account?.id;
