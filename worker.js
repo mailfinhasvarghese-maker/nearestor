@@ -150,7 +150,12 @@ export default {
     const path = url.pathname;
 
     const origin = request.headers.get("Origin");
-    const allowedOrigins = new Set(["https://kerala-marketplace.pages.dev", ...String(env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean)]);
+    // Keep the production domains explicitly allowed even if a dashboard variable
+    // is accidentally removed during configuration changes. ALLOWED_ORIGINS remains
+    // available for additional trusted origins without being required for production.
+    const productionOrigins = ["https://nearestor.com", "https://www.nearestor.com"];
+    const configuredOrigins = String(env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
+    const allowedOrigins = new Set(["https://kerala-marketplace.pages.dev", ...productionOrigins, ...configuredOrigins]);
     // Allow Cloudflare Pages branch-preview deployments for this project as well as the production site.
     const isAllowedOrigin = Boolean(origin && (allowedOrigins.has(origin) || /^https:\/\/[a-z0-9-]+\.kerala-marketplace\.pages\.dev$/i.test(origin)));
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
