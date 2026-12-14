@@ -703,7 +703,7 @@ export default {
       if (path === "/api/admin/delivery/partners" && request.method === "POST") {
         if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partners."},403);
         const body=await request.json(), company=String(body.company_name||"").trim().slice(0,160), contact=String(body.contact_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), email=String(body.email||"").trim().toLowerCase().slice(0,200);
-        if(!company||!contact||!phone||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return respond({error:"Enter a company name, contact name, phone and valid email."},400);
+        if(!company||!contact||!phone||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return respond({error:"Enter a company name, contact name, phone and valid email."},400);
         const status=String(body.status||"pending").toLowerCase();
         if(!["pending","active","suspended","rejected"].includes(status))return respond({error:"Choose a valid partner status."},400);
         const result=await env.DB.prepare("INSERT INTO delivery_partners (company_name,contact_name,phone,email,status) VALUES (?,?,?,?,?)").bind(company,contact,phone,email,status).run();
@@ -712,7 +712,7 @@ export default {
       if (path === "/api/admin/delivery/partners" && request.method === "PATCH") {
         if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partners."},403);
         const body=await request.json(), id=Number.parseInt(body.id,10), company=String(body.company_name||"").trim().slice(0,160), contact=String(body.contact_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), email=String(body.email||"").trim().toLowerCase().slice(0,200), status=String(body.status||"").toLowerCase();
-        if(!Number.isInteger(id)||id<1||!company||!contact||!phone||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!["pending","active","suspended","rejected"].includes(status))return respond({error:"Provide valid partner details and status."},400);
+        if(!Number.isInteger(id)||id<1||!company||!contact||!phone||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["pending","active","suspended","rejected"].includes(status))return respond({error:"Provide valid partner details and status."},400);
         const result=await env.DB.prepare("UPDATE delivery_partners SET company_name=?,contact_name=?,phone=?,email=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(company,contact,phone,email,status,id).run();
         if(!result.meta?.changes)return respond({error:"Delivery partner not found."},404);
         return respond({ok:true,message:"Delivery partner updated."});
@@ -759,7 +759,7 @@ export default {
 
       if (path === "/api/admin/job-roles" && request.method === "PATCH") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
-        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
+        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
         if(!Number.isInteger(id)||id<1||!name)return respond({error:"Role ID and name are required."},400);
         await env.DB.prepare("UPDATE job_roles SET name=?,description=?,permissions_json=? WHERE id=?").bind(name,description,JSON.stringify(permissions),id).run();
         return respond({ok:true,message:"Job role updated."});
