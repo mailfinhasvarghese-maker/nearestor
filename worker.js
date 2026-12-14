@@ -777,7 +777,7 @@ export default {
       if (path === "/api/delivery/workspace" && request.method === "GET") {
         const access=await getDeliveryMembership(request,env.DB);
         if(access.error)return respond({error:access.error},access.status);
-        if(access.membership.role==="delivery_person")return respond({error:"Delivery-person operations will be available in the delivery-person dashboard."},403);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"This workspace is available to partner owners and managers. Operational access will be provided separately."},403);
         const partnerId=access.membership.partner_id;
         const [partner,team,areas,panchayats,hours,pricing,parcelRules,policies]=await Promise.all([
           env.DB.prepare("SELECT id,company_name,contact_name,phone,email,status FROM delivery_partners WHERE id=?").bind(partnerId).first(),
