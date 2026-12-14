@@ -61,7 +61,8 @@ async function runSchema(db) {
   // Delivery foundation: kept separate from marketplace providers and bookings.
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_panchayats (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL DEFAULT 'Kerala', district TEXT NOT NULL, block_name TEXT, panchayat_name TEXT NOT NULL, code TEXT UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(state,district,block_name,panchayat_name))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_panchayats_district ON delivery_panchayats(state,district,active,panchayat_name)").run();
-  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partners (id INTEGER PRIMARY KEY AUTOINCREMENT, company_name TEXT NOT NULL, contact_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','suspended','rejected')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_panchayat_unique ON delivery_panchayats(state,district,COALESCE(block_name,''),panchayat_name)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partners (id INTEGER PRIMARY KEY AUTOINCREMENT, company_name TEXT NOT NULL, contact_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','suspended','rejected')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partners_status ON delivery_partners(status,company_name)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_users (partner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'owner' CHECK(role IN ('owner','manager','dispatcher','delivery_person')), status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(partner_id,account_id), UNIQUE(account_id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(account_id) REFERENCES user_accounts(id))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partner_users_partner ON delivery_partner_users(partner_id,status,role)").run();
@@ -680,7 +681,7 @@ export default {
         const state=String(body.state||"Kerala").trim().slice(0,100), district=String(body.district||"").trim().slice(0,100), block=String(body.block_name||"").trim().slice(0,120), name=String(body.panchayat_name||"").trim().slice(0,160), code=String(body.code||"").trim().slice(0,80);
         if(!state||!district||!name)return respond({error:"State, district and Panchayat name are required."},400);
         try {
-          const result=await env.DB.prepare("INSERT INTO delivery_panchayats (state,district,block_name,panchayat_name,code) VALUES (?,?,?,?,?)").bind(state,district,block||null,name,code||null).run();
+          const result=await env.DB.prepare("INSERT INTO delivery_panchayats (state,district,block_name,panchayat_name,code) VALUES (?,?,?,?,?)").bind(state,district,block||"",name,code||null).run();
           return respond({ok:true,panchayat_id:result.meta.last_row_id,message:"Panchayat added to delivery coverage."},201);
         } catch(error) {
           if(String(error.message||"").includes("UNIQUE"))return respond({error:"This Panchayat or code already exists."},409);
