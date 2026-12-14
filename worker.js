@@ -58,6 +58,16 @@ async function runSchema(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_booking_requests_customer ON booking_requests(customer_account_id, created_at)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS job_roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, permissions_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS staff_access (account_id INTEGER PRIMARY KEY, job_role_id INTEGER, is_main_admin INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(account_id) REFERENCES user_accounts(id), FOREIGN KEY(job_role_id) REFERENCES job_roles(id))").run();
+  // Delivery foundation: kept separate from marketplace providers and bookings.
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_panchayats (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL DEFAULT 'Kerala', district TEXT NOT NULL, block_name TEXT, panchayat_name TEXT NOT NULL, code TEXT UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(state,district,block_name,panchayat_name))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_panchayats_district ON delivery_panchayats(state,district,active,panchayat_name)").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_panchayat_unique ON delivery_panchayats(state,district,COALESCE(block_name,''),panchayat_name)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partners (id INTEGER PRIMARY KEY AUTOINCREMENT, company_name TEXT NOT NULL, contact_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','suspended','rejected')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partners_status ON delivery_partners(status,company_name)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_users (partner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'owner' CHECK(role IN ('owner','manager','dispatcher','delivery_person')), status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(partner_id,account_id), UNIQUE(account_id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(account_id) REFERENCES user_accounts(id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partner_users_partner ON delivery_partner_users(partner_id,status,role)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_service_areas (id INTEGER PRIMARY KEY AUTOINCREMENT, partner_id INTEGER NOT NULL, panchayat_id INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(partner_id,panchayat_id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(panchayat_id) REFERENCES delivery_panchayats(id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partner_areas_panchayat ON delivery_partner_service_areas(panchayat_id,active,partner_id)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, icon TEXT DEFAULT 'grid', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
@@ -539,6 +549,9 @@ export default {
       const canReviewProviders = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("review_providers"));
       const canViewBookings = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("view_bookings"));
       const canModerateReviews = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("moderate_reviews"));
+      const deliveryRole = sessionAccount?.job_role_id ? await env.DB.prepare("SELECT permissions_json FROM job_roles WHERE id=?").bind(sessionAccount.job_role_id).first() : null;
+      const deliveryPermissions = (()=>{try{return JSON.parse(deliveryRole?.permissions_json||"[]")}catch{return []}})();
+      const canManageDelivery = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && deliveryPermissions.includes("manage_delivery"));
       if (path === "/api/admin/bookings" && request.method === "GET") {
         if(!canViewBookings)return respond({error:"You do not have permission to view booking reports."},403);
         const result=await env.DB.prepare("SELECT b.id,b.provider_id,b.customer_account_id,b.customer_name,b.customer_phone,b.customer_email,b.service_date,b.service_location,b.details,b.status,b.created_at,b.provider_quote,b.provider_quote_note,b.customer_counter_offer,b.customer_counter_note,p.business_name,p.contact_name AS provider_contact,p.phone AS provider_phone,p.email AS provider_email,p.town AS provider_town,p.district AS provider_district,c.name AS category_name,a.display_name AS account_name FROM booking_requests b LEFT JOIN providers p ON p.id=b.provider_id LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN user_accounts a ON a.id=b.customer_account_id ORDER BY b.created_at DESC LIMIT 1000").all();
@@ -640,7 +653,7 @@ export default {
       if (path === "/api/admin/job-roles" && request.method === "POST") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
         const body=await request.json(), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300);
-        const allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings"];
+        const allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"];
         const permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
         if(!name)return respond({error:"Job role name is required."},400);
         try { await env.DB.prepare("INSERT INTO job_roles (name,description,permissions_json) VALUES (?,?,?)").bind(name,description,JSON.stringify(permissions)).run(); return respond({ok:true,message:"Job role created."},201); } catch(error) { if(String(error.message||"").includes("UNIQUE"))return respond({error:"A job role with that name already exists."},409); throw error; }
@@ -656,9 +669,98 @@ export default {
         await env.DB.prepare("INSERT INTO staff_access (account_id,job_role_id,is_main_admin) VALUES (?,?,0)").bind(account.meta.last_row_id,roleId).run();
         return respond({ok:true,message:"Staff account created."},201);
       }
+      // Delivery foundation administration. All endpoints are scoped to delivery data.
+      if (path === "/api/admin/delivery/panchayats" && request.method === "GET") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
+        const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code,active,created_at,updated_at FROM delivery_panchayats ORDER BY state,district,panchayat_name").all();
+        return respond({panchayats:rows.results||[]});
+      }
+      if (path === "/api/admin/delivery/panchayats" && request.method === "POST") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
+        const body=await request.json();
+        const state=String(body.state||"Kerala").trim().slice(0,100), district=String(body.district||"").trim().slice(0,100), block=String(body.block_name||"").trim().slice(0,120), name=String(body.panchayat_name||"").trim().slice(0,160), code=String(body.code||"").trim().slice(0,80);
+        if(!state||!district||!name)return respond({error:"State, district and Panchayat name are required."},400);
+        try {
+          const result=await env.DB.prepare("INSERT INTO delivery_panchayats (state,district,block_name,panchayat_name,code) VALUES (?,?,?,?,?)").bind(state,district,block||"",name,code||null).run();
+          return respond({ok:true,panchayat_id:result.meta.last_row_id,message:"Panchayat added to delivery coverage."},201);
+        } catch(error) {
+          if(String(error.message||"").includes("UNIQUE"))return respond({error:"This Panchayat or code already exists."},409);
+          throw error;
+        }
+      }
+      if (path === "/api/admin/delivery/panchayats" && request.method === "PATCH") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
+        const body=await request.json(), id=Number.parseInt(body.id,10), active=body.active===false?0:1;
+        if(!Number.isInteger(id)||id<1)return respond({error:"A valid Panchayat ID is required."},400);
+        const result=await env.DB.prepare("UPDATE delivery_panchayats SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(active,id).run();
+        if(!result.meta?.changes)return respond({error:"Panchayat not found."},404);
+        return respond({ok:true,message:active?"Panchayat activated.":"Panchayat deactivated."});
+      }
+      if (path === "/api/admin/delivery/partners" && request.method === "GET") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partners."},403);
+        const rows=await env.DB.prepare("SELECT p.id,p.company_name,p.contact_name,p.phone,p.email,p.status,p.created_at,p.updated_at,(SELECT COUNT(*) FROM delivery_partner_users u WHERE u.partner_id=p.id AND u.status='active') AS member_count,(SELECT COUNT(*) FROM delivery_partner_service_areas a WHERE a.partner_id=p.id AND a.active=1) AS service_area_count FROM delivery_partners p ORDER BY p.created_at DESC").all();
+        return respond({partners:rows.results||[]});
+      }
+      if (path === "/api/admin/delivery/partners" && request.method === "POST") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partners."},403);
+        const body=await request.json(), company=String(body.company_name||"").trim().slice(0,160), contact=String(body.contact_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), email=String(body.email||"").trim().toLowerCase().slice(0,200);
+        if(!company||!contact||!phone||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return respond({error:"Enter a company name, contact name, phone and valid email."},400);
+        const status=String(body.status||"pending").toLowerCase();
+        if(!["pending","active","suspended","rejected"].includes(status))return respond({error:"Choose a valid partner status."},400);
+        const result=await env.DB.prepare("INSERT INTO delivery_partners (company_name,contact_name,phone,email,status) VALUES (?,?,?,?,?)").bind(company,contact,phone,email,status).run();
+        return respond({ok:true,partner_id:result.meta.last_row_id,status,message:"Delivery partner created."},201);
+      }
+      if (path === "/api/admin/delivery/partners" && request.method === "PATCH") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partners."},403);
+        const body=await request.json(), id=Number.parseInt(body.id,10), company=String(body.company_name||"").trim().slice(0,160), contact=String(body.contact_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), email=String(body.email||"").trim().toLowerCase().slice(0,200), status=String(body.status||"").toLowerCase();
+        if(!Number.isInteger(id)||id<1||!company||!contact||!phone||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["pending","active","suspended","rejected"].includes(status))return respond({error:"Provide valid partner details and status."},400);
+        const result=await env.DB.prepare("UPDATE delivery_partners SET company_name=?,contact_name=?,phone=?,email=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(company,contact,phone,email,status,id).run();
+        if(!result.meta?.changes)return respond({error:"Delivery partner not found."},404);
+        return respond({ok:true,message:"Delivery partner updated."});
+      }
+      if (path === "/api/admin/delivery/partner-users" && request.method === "POST") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery partner accounts."},403);
+        const body=await request.json(), partnerId=Number.parseInt(body.partner_id,10), email=String(body.email||"").trim().toLowerCase(), displayName=String(body.display_name||"").trim().slice(0,100), password=String(body.password||""), role=String(body.role||"owner").toLowerCase();
+        if(!Number.isInteger(partnerId)||partnerId<1||!email||!displayName||!["owner","manager","dispatcher","delivery_person"].includes(role))return respond({error:"Provide a partner, valid email, name and supported role."},400);
+        if(!await env.DB.prepare("SELECT id FROM delivery_partners WHERE id=?").bind(partnerId).first())return respond({error:"Delivery partner not found."},404);
+        let account=await env.DB.prepare("SELECT id,role FROM user_accounts WHERE email=?").bind(email).first(), accountId=account?.id;
+        if(account && !["customer","provider"].includes(account.role))return respond({error:"This email is already assigned to a platform staff account."},409);
+        if(!account){
+          if(password.length<10||password.length>200)return respond({error:"For a new account, provide a password of at least 10 characters."},400);
+          const salt=randomToken(), digest=await derivePassword(password,salt);
+          const created=await env.DB.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?,'customer','en')").bind(email,displayName,salt,digest).run();
+          accountId=created.meta.last_row_id;
+        }
+        try {
+          await env.DB.prepare("INSERT INTO delivery_partner_users (partner_id,account_id,role,status) VALUES (?,?,?,'active')").bind(partnerId,accountId,role).run();
+        } catch(error) {
+          if(String(error.message||"").includes("UNIQUE"))return respond({error:"This account is already assigned to a delivery partner."},409);
+          throw error;
+        }
+        return respond({ok:true,partner_id:partnerId,account_id:accountId,role,message:"Delivery partner account linked."},201);
+      }
+      if (path === "/api/admin/delivery/partner-areas" && request.method === "POST") {
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery service areas."},403);
+        const body=await request.json(), partnerId=Number.parseInt(body.partner_id,10), panchayatId=Number.parseInt(body.panchayat_id,10), active=body.active===false?0:1;
+        if(!Number.isInteger(partnerId)||partnerId<1||!Number.isInteger(panchayatId)||panchayatId<1)return respond({error:"Choose a valid partner and Panchayat."},400);
+        const partner=await env.DB.prepare("SELECT id FROM delivery_partners WHERE id=?").bind(partnerId).first(), panchayat=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=?").bind(panchayatId).first();
+        if(!partner||!panchayat)return respond({error:"Partner or Panchayat not found."},404);
+        await env.DB.prepare("INSERT INTO delivery_partner_service_areas (partner_id,panchayat_id,active) VALUES (?,?,?) ON CONFLICT(partner_id,panchayat_id) DO UPDATE SET active=excluded.active").bind(partnerId,panchayatId,active).run();
+        return respond({ok:true,message:active?"Panchayat assigned to delivery partner.":"Panchayat removed from active coverage."});
+      }
+      if (path === "/api/delivery/me" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const membership=await env.DB.prepare("SELECT u.partner_id,u.role,u.status,p.company_name,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"This account is not assigned to a delivery partner."},403);
+        if(membership.partner_status!=="active")return respond({error:"This delivery partner account is not active."},403);
+        const areas=await env.DB.prepare("SELECT a.panchayat_id,p.state,p.district,p.block_name,p.panchayat_name FROM delivery_partner_service_areas a JOIN delivery_panchayats p ON p.id=a.panchayat_id WHERE a.partner_id=? AND a.active=1 AND p.active=1 ORDER BY p.district,p.panchayat_name").bind(membership.partner_id).all();
+        return respond({delivery_access:{partner_id:membership.partner_id,company_name:membership.company_name,role:membership.role,service_areas:areas.results||[]}});
+      }
+
       if (path === "/api/admin/job-roles" && request.method === "PATCH") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
-        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
+        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
         if(!Number.isInteger(id)||id<1||!name)return respond({error:"Role ID and name are required."},400);
         await env.DB.prepare("UPDATE job_roles SET name=?,description=?,permissions_json=? WHERE id=?").bind(name,description,JSON.stringify(permissions),id).run();
         return respond({ok:true,message:"Job role updated."});
