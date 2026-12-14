@@ -407,7 +407,15 @@ h1 em{font-style:normal;color:var(--g)}
     width: 100%;
   }
   .nav-inner > .links {
-    display: none !important;
+    display: flex !important;
+    order: 2;
+    align-self: flex-end;
+    gap: 10px;
+  }
+  .nav-inner > .brand {
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .nav-inner > #searchLocallyBtn {
     order: 2;
@@ -450,8 +458,12 @@ h1 em{font-style:normal;color:var(--g)}
     max-width: 100%;
     min-height: 46px;
   }
-  .nav-inner > #languageToggle {
-    display: none !important;
+  .nav-inner > .links .guest-language-control,
+  .nav-inner > .links .auth-open-btn {
+    flex: 0 0 auto;
+  }
+  .nav-inner > .links .auth-open-btn span {
+    display: inline;
   }
 }
 
@@ -1100,8 +1112,8 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 .nav-inner>.links{display:flex;align-items:center;justify-content:flex-end;gap:14px;white-space:nowrap}
 .guest-language-control{position:relative;z-index:8;flex:0 0 auto}
 .guest-language-control[hidden]{display:none!important}
-.guest-language-control>button{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--g)}
-.guest-language-control>button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.guest-language-control>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:auto;min-width:40px;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--g);font-size:12px;font-weight:700;white-space:nowrap}
+.guest-language-control>button svg{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .guest-language-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:150px;padding:6px;border:1px solid var(--line);border-radius:13px;background:#fff;box-shadow:0 12px 30px #183d2a20}
 .guest-language-menu[hidden]{display:none!important}
 .guest-language-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:8px;background:#fff;text-align:left;color:var(--ink);font:inherit;cursor:pointer}
@@ -1110,7 +1122,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 .auth-open-btn svg{order:0}
 .auth-open-btn span{order:1}
 .registration-language-modal{width:min(430px,100%)}
-@media(max-width:520px){.nav-inner>.links{gap:10px}.guest-language-control>button{width:38px;height:38px}.nav-inner>.links .auth-open-btn{gap:6px;font-size:12px}.nav-inner>.links .auth-open-btn span{max-width:none}}
+@media(max-width:520px){.nav-inner>.links{display:flex!important;gap:10px}.guest-language-control>button{height:38px;padding:0 8px;gap:6px}.nav-inner>.links .auth-open-btn{gap:6px;font-size:12px}.nav-inner>.links .auth-open-btn span{max-width:none}}
 </style>
 </head>
 
@@ -1136,7 +1148,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
     </div>
     <nav class="links" aria-label="Account and language">
       <div class="guest-language-control" id="guestLanguageControl">
-        <button type="button" id="guestLanguageButton" aria-label="Change language" title="Change language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg></button>
+        <button type="button" id="guestLanguageButton" aria-label="Change language" title="Change language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span id="guestLanguageLabel">English</span></button>
         <div class="guest-language-menu" id="guestLanguageMenu" hidden><button type="button" data-guest-language="en">English</button><button type="button" data-guest-language="ml">മലയാളം</button><button type="button" data-guest-language="hi">हिन्दी</button></div>
       </div>
       <button class="auth-open-btn" id="authOpen" type="button" aria-label="Login" title="Login"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg><span id="authButtonLabel">Login</span></button>
@@ -1651,6 +1663,8 @@ function setLanguage(lang){
  translateTree(document.body,currentLanguage!=="en");
  renderCategoryLanguage();
  const selector=document.getElementById("languageToggle");if(selector)selector.value=currentLanguage;
+ const languageLabel=document.getElementById("guestLanguageLabel");
+ if(languageLabel)languageLabel.textContent=({en:"English",ml:"മലയാളം",hi:"हिन्दी"})[currentLanguage];
  if(!accountLanguageActive){try{sessionStorage.setItem("nattukaar-guest-language",currentLanguage);}catch(e){}}
 }
  window.nattukaarSetLanguage=setLanguage;
@@ -1860,13 +1874,22 @@ async function loadProviders() {
 
   try {
     const response = await fetch(
-      'https://api.nearestor.com/api/providers'
+      'https://api.nearestor.com/api/providers',
+      { cache: 'no-store' }
     );
-
-    const result = await response.json();
+    const responseText = await response.text();
+    let result;
+    try {
+      result = JSON.parse(responseText);
+    } catch (_) {
+      throw new Error('The provider API returned an invalid response (HTTP ' + response.status + ').');
+    }
 
     if (!response.ok) {
-      throw new Error(result.error || 'Could not load providers.');
+      throw new Error((result.error || 'Could not load providers.') + ' (HTTP ' + response.status + ')');
+    }
+    if (!Array.isArray(result.providers)) {
+      throw new Error('The provider API response did not contain a providers list.');
     }
 
     const icons = {
@@ -1929,8 +1952,9 @@ async function loadProviders() {
   } catch (error) {
     $('summary').textContent = 'Provider listings could not be loaded.';
     $('providerGrid').innerHTML =
-      '<div class="empty"><strong>Could not load providers.</strong><p>Please refresh the page and try again.</p></div>';
-    console.error(error);
+      '<div class="empty"><strong>Could not load providers.</strong><p>' + esc(error && error.message ? error.message : 'Network request failed.') + '</p><button type="button" class="btn outline" id="retryProviderLoad">Try again</button></div>';
+    $('retryProviderLoad')?.addEventListener('click', loadProviders);
+    console.error('Provider listing request failed:', error);
   }
 }
 
