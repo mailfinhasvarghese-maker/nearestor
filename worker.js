@@ -822,7 +822,7 @@ export default {
         if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can update team accounts."},403);
         const body=await request.json(), accountId=Number.parseInt(body.account_id,10), active=body.active===false?0:1;
         if(!Number.isInteger(accountId)||accountId<1||accountId===access.account.id)return respond({error:"Choose a valid team account other than your own."},400);
-        const target=await env.DB.prepare("SELECT role FROM delivery_partner_users WHERE partner_id=? AND account_id=? AND status='active'").bind(access.membership.partner_id,accountId).first();
+        const target=await env.DB.prepare("SELECT role FROM delivery_partner_users WHERE partner_id=? AND account_id=?").bind(access.membership.partner_id,accountId).first();
         if(!target)return respond({error:"Team account not found."},404);
         if(target.role==="owner")return respond({error:"The owner account cannot be disabled or changed here."},403);
         await env.DB.prepare("UPDATE delivery_partner_users SET status=? WHERE partner_id=? AND account_id=?").bind(active?"active":"disabled",access.membership.partner_id,accountId).run();
