@@ -68,6 +68,12 @@ async function runSchema(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partner_users_partner ON delivery_partner_users(partner_id,status,role)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_service_areas (id INTEGER PRIMARY KEY AUTOINCREMENT, partner_id INTEGER NOT NULL, panchayat_id INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(partner_id,panchayat_id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(panchayat_id) REFERENCES delivery_panchayats(id))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_partner_areas_panchayat ON delivery_partner_service_areas(panchayat_id,active,partner_id)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_hours (partner_id INTEGER NOT NULL, weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6), opens_at TEXT, closes_at TEXT, is_closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(partner_id,weekday), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_pricing (id INTEGER PRIMARY KEY AUTOINCREMENT, partner_id INTEGER NOT NULL, min_distance_km REAL NOT NULL, max_distance_km REAL NOT NULL, base_fee_inr REAL NOT NULL, included_weight_kg REAL NOT NULL DEFAULT 1, extra_per_kg_inr REAL NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), CHECK(min_distance_km>=0 AND max_distance_km>min_distance_km AND base_fee_inr>=0 AND included_weight_kg>=0 AND extra_per_kg_inr>=0))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_pricing_partner ON delivery_partner_pricing(partner_id,active,min_distance_km)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_parcel_rules (partner_id INTEGER PRIMARY KEY, max_weight_kg REAL, max_length_cm REAL, max_width_cm REAL, max_height_cm REAL, accepted_categories_json TEXT NOT NULL DEFAULT '[]', prohibited_items_text TEXT NOT NULL DEFAULT '', accepts_fragile INTEGER NOT NULL DEFAULT 0, special_handling_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(partner_id) REFERENCES delivery_partners(id))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_policies (partner_id INTEGER PRIMARY KEY, cancellation_fee_requested REAL NOT NULL DEFAULT 0, cancellation_fee_accepted REAL NOT NULL DEFAULT 0, cancellation_fee_assigned REAL NOT NULL DEFAULT 0, cancellation_fee_picked_up REAL NOT NULL DEFAULT 0, cancellation_fee_out_for_delivery REAL NOT NULL DEFAULT 0, terms_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(partner_id) REFERENCES delivery_partners(id))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_person_profiles (partner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, phone TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(partner_id,account_id), FOREIGN KEY(partner_id,account_id) REFERENCES delivery_partner_users(partner_id,account_id))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, icon TEXT DEFAULT 'grid', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
@@ -78,6 +84,14 @@ async function getAccount(request, db) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
   return await db.prepare("SELECT a.id,a.email,a.display_name,a.language,CASE WHEN sa.is_main_admin=1 THEN 'admin' WHEN sa.account_id IS NOT NULL THEN 'staff' ELSE a.role END AS role,a.provider_id,sa.job_role_id,COALESCE(jr.name,CASE WHEN sa.is_main_admin=1 THEN 'Main Admin' END) AS job_title,COALESCE(jr.permissions_json,CASE WHEN sa.is_main_admin=1 THEN '[' || char(34) || '*' || char(34) || ']' ELSE '[]' END),COALESCE(sa.is_main_admin,0) AS is_main_admin FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id LEFT JOIN staff_access sa ON sa.account_id=a.id LEFT JOIN job_roles jr ON jr.id=sa.job_role_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(await hashText(token)).first();
+}
+async function getDeliveryMembership(request, db) {
+  const account = await getAccount(request, db);
+  if (!account) return { error: "Please sign in.", status: 401 };
+  const membership = await db.prepare("SELECT u.partner_id,u.account_id,u.role,u.status,p.company_name,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' LIMIT 1").bind(account.id).first();
+  if (!membership) return { error: "This account is not assigned to a delivery partner.", status: 403 };
+  if (membership.partner_status !== "active") return { error: "This delivery partner account is not active.", status: 403 };
+  return { account, membership };
 }
 async function issueSession(accountId, db) {
   const token = randomToken();
@@ -758,6 +772,117 @@ export default {
         return respond({delivery_access:{partner_id:membership.partner_id,company_name:membership.company_name,role:membership.role,service_areas:areas.results||[]}});
       }
 
+
+      // Delivery partner workspace: every query is scoped to the signed-in partner.
+      if (path === "/api/delivery/workspace" && request.method === "GET") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"This workspace is available to partner owners and managers. Operational access will be provided separately."},403);
+        const partnerId=access.membership.partner_id;
+        const [partner,team,areas,panchayats,hours,pricing,parcelRules,policies]=await Promise.all([
+          env.DB.prepare("SELECT id,company_name,contact_name,phone,email,status FROM delivery_partners WHERE id=?").bind(partnerId).first(),
+          env.DB.prepare("SELECT u.account_id,u.role,u.status,a.display_name,a.email,COALESCE(dp.phone,'') AS phone FROM delivery_partner_users u JOIN user_accounts a ON a.id=u.account_id LEFT JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.partner_id=? ORDER BY CASE u.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'dispatcher' THEN 2 ELSE 3 END,a.display_name").bind(partnerId).all(),
+          env.DB.prepare("SELECT a.panchayat_id,p.state,p.district,p.block_name,p.panchayat_name,a.active FROM delivery_partner_service_areas a JOIN delivery_panchayats p ON p.id=a.panchayat_id WHERE a.partner_id=? ORDER BY p.district,p.panchayat_name").bind(partnerId).all(),
+          env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code FROM delivery_panchayats WHERE active=1 ORDER BY district,panchayat_name").all(),
+          env.DB.prepare("SELECT weekday,opens_at,closes_at,is_closed FROM delivery_partner_hours WHERE partner_id=? ORDER BY weekday").bind(partnerId).all(),
+          env.DB.prepare("SELECT id,min_distance_km,max_distance_km,base_fee_inr,included_weight_kg,extra_per_kg_inr,active FROM delivery_partner_pricing WHERE partner_id=? ORDER BY min_distance_km").bind(partnerId).all(),
+          env.DB.prepare("SELECT max_weight_kg,max_length_cm,max_width_cm,max_height_cm,accepted_categories_json,prohibited_items_text,accepts_fragile,special_handling_text FROM delivery_partner_parcel_rules WHERE partner_id=?").bind(partnerId).first(),
+          env.DB.prepare("SELECT cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text FROM delivery_partner_policies WHERE partner_id=?").bind(partnerId).first()
+        ]);
+        return respond({partner,role:access.membership.role,team:team.results||[],service_areas:areas.results||[],available_panchayats:panchayats.results||[],hours:hours.results||[],pricing:pricing.results||[],parcel_rules:parcelRules||null,policies:policies||null});
+      }
+      if (path === "/api/delivery/profile" && request.method === "PATCH") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can update company details."},403);
+        const body=await request.json(), company=String(body.company_name||"").trim().slice(0,160), contact=String(body.contact_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), email=String(body.email||"").trim().toLowerCase().slice(0,200);
+        if(!company||!contact||!phone||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return respond({error:"Enter a company name, contact name, phone and valid email."},400);
+        try { await env.DB.prepare("UPDATE delivery_partners SET company_name=?,contact_name=?,phone=?,email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(company,contact,phone,email,access.membership.partner_id).run(); }
+        catch(error){if(String(error.message||"").includes("UNIQUE"))return respond({error:"Another delivery partner already uses this email."},409);throw error;}
+        return respond({ok:true,message:"Company details updated."});
+      }
+      if (path === "/api/delivery/team" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can add team accounts."},403);
+        const body=await request.json(), email=String(body.email||"").trim().toLowerCase(), name=String(body.display_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), password=String(body.password||""), role=String(body.role||"").toLowerCase();
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!["manager","dispatcher","delivery_person"].includes(role)||(access.membership.role==="manager"&&role==="manager"))return respond({error:"Provide a valid email, name and a role you are allowed to assign."},400);
+        let account=await env.DB.prepare("SELECT id,role FROM user_accounts WHERE email=?").bind(email).first(), accountId=account?.id;
+        if(account&&!["customer","provider"].includes(account.role))return respond({error:"This email belongs to a platform staff account."},409);
+        if(!account){if(password.length<10||password.length>200)return respond({error:"For a new login, enter a password of at least 10 characters."},400);const salt=randomToken(),digest=await derivePassword(password,salt);const created=await env.DB.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?,'customer','en')").bind(email,name,salt,digest).run();accountId=created.meta.last_row_id;}
+        try {
+          await env.DB.prepare("INSERT INTO delivery_partner_users (partner_id,account_id,role,status) VALUES (?,?,?,'active')").bind(access.membership.partner_id,accountId,role).run();
+          if(role==="delivery_person")await env.DB.prepare("INSERT INTO delivery_person_profiles (partner_id,account_id,phone) VALUES (?,?,?)").bind(access.membership.partner_id,accountId,phone).run();
+        } catch(error){if(String(error.message||"").includes("UNIQUE"))return respond({error:"This account is already linked to a delivery partner."},409);throw error;}
+        return respond({ok:true,account_id:accountId,role,message:"Team account added."},201);
+      }
+      if (path === "/api/delivery/team" && request.method === "PATCH") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can update team accounts."},403);
+        const body=await request.json(), accountId=Number.parseInt(body.account_id,10), active=body.active===false?0:1;
+        if(!Number.isInteger(accountId)||accountId<1||accountId===access.account.id)return respond({error:"Choose a valid team account other than your own."},400);
+        const target=await env.DB.prepare("SELECT role FROM delivery_partner_users WHERE partner_id=? AND account_id=?").bind(access.membership.partner_id,accountId).first();
+        if(!target)return respond({error:"Team account not found."},404);
+        if(target.role==="owner")return respond({error:"The owner account cannot be disabled or changed here."},403);
+        await env.DB.prepare("UPDATE delivery_partner_users SET status=? WHERE partner_id=? AND account_id=?").bind(active?"active":"disabled",access.membership.partner_id,accountId).run();
+        await env.DB.prepare("UPDATE delivery_person_profiles SET active=?,updated_at=CURRENT_TIMESTAMP WHERE partner_id=? AND account_id=?").bind(active,access.membership.partner_id,accountId).run();
+        return respond({ok:true,message:active?"Team account activated.":"Team account disabled."});
+      }
+      if (path === "/api/delivery/service-areas" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can manage service areas."},403);
+        const body=await request.json(), panchayatId=Number.parseInt(body.panchayat_id,10), active=body.active===false?0:1;
+        if(!Number.isInteger(panchayatId)||panchayatId<1)return respond({error:"Choose a valid Panchayat."},400);
+        if(!await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(panchayatId).first())return respond({error:"Panchayat not found or inactive."},404);
+        await env.DB.prepare("INSERT INTO delivery_partner_service_areas (partner_id,panchayat_id,active) VALUES (?,?,?) ON CONFLICT(partner_id,panchayat_id) DO UPDATE SET active=excluded.active").bind(access.membership.partner_id,panchayatId,active).run();
+        return respond({ok:true,message:active?"Service area added.":"Service area removed."});
+      }
+      if (path === "/api/delivery/hours" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can update operating hours."},403);
+        const body=await request.json(), days=Array.isArray(body.days)?body.days:[];
+        if(days.length!==7||days.some((d,i)=>Number(d.weekday)!==i||(!d.is_closed&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.opens_at||""))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.closes_at||""))))))return respond({error:"Provide seven valid weekday schedules, using 24-hour times."},400);
+        const pid=access.membership.partner_id;
+        const stmts=days.map(d=>env.DB.prepare("INSERT INTO delivery_partner_hours (partner_id,weekday,opens_at,closes_at,is_closed) VALUES (?,?,?,?,?) ON CONFLICT(partner_id,weekday) DO UPDATE SET opens_at=excluded.opens_at,closes_at=excluded.closes_at,is_closed=excluded.is_closed").bind(pid,Number(d.weekday),d.is_closed?null:String(d.opens_at),d.is_closed?null:String(d.closes_at),d.is_closed?1:0));
+        await env.DB.batch(stmts);
+        return respond({ok:true,message:"Operating hours saved."});
+      }
+      if (path === "/api/delivery/pricing" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can manage pricing."},403);
+        const body=await request.json(), bands=Array.isArray(body.bands)?body.bands:[];
+        if(!bands.length||bands.length>20||bands.some(b=>![b.min_distance_km,b.max_distance_km,b.base_fee_inr,b.included_weight_kg,b.extra_per_kg_inr].every(v=>Number.isFinite(Number(v)))||Number(b.min_distance_km)<0||Number(b.max_distance_km)<=Number(b.min_distance_km)||Number(b.base_fee_inr)<0||Number(b.included_weight_kg)<0||Number(b.extra_per_kg_inr)<0))return respond({error:"Add 1–20 valid distance bands with non-negative fees and weight values."},400);
+        const sorted=[...bands].sort((a,b)=>Number(a.min_distance_km)-Number(b.min_distance_km));
+        for(let i=1;i<sorted.length;i++)if(Number(sorted[i].min_distance_km)<Number(sorted[i-1].max_distance_km))return respond({error:"Distance bands must not overlap."},400);
+        const pid=access.membership.partner_id;
+        const stmts=[env.DB.prepare("DELETE FROM delivery_partner_pricing WHERE partner_id=?").bind(pid),...sorted.map(b=>env.DB.prepare("INSERT INTO delivery_partner_pricing (partner_id,min_distance_km,max_distance_km,base_fee_inr,included_weight_kg,extra_per_kg_inr,active) VALUES (?,?,?,?,?,?,1)").bind(pid,Number(b.min_distance_km),Number(b.max_distance_km),Number(b.base_fee_inr),Number(b.included_weight_kg),Number(b.extra_per_kg_inr)))];
+        await env.DB.batch(stmts);
+        return respond({ok:true,message:"Distance and weight pricing saved."});
+      }
+      if (path === "/api/delivery/parcel-rules" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can update parcel rules."},403);
+        const b=await request.json(), pid=access.membership.partner_id, categories=Array.isArray(b.accepted_categories)?[...new Set(b.accepted_categories.map(x=>String(x).trim()).filter(Boolean).slice(0,30))]:[];
+        const nums=["max_weight_kg","max_length_cm","max_width_cm","max_height_cm"];
+        for(const k of nums)if(b[k]!==null&&b[k]!==undefined&&b[k]!==""&&(!Number.isFinite(Number(b[k]))||Number(b[k])<=0))return respond({error:"Parcel size and weight limits must be positive numbers."},400);
+        await env.DB.prepare("INSERT INTO delivery_partner_parcel_rules (partner_id,max_weight_kg,max_length_cm,max_width_cm,max_height_cm,accepted_categories_json,prohibited_items_text,accepts_fragile,special_handling_text,updated_at) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET max_weight_kg=excluded.max_weight_kg,max_length_cm=excluded.max_length_cm,max_width_cm=excluded.max_width_cm,max_height_cm=excluded.max_height_cm,accepted_categories_json=excluded.accepted_categories_json,prohibited_items_text=excluded.prohibited_items_text,accepts_fragile=excluded.accepts_fragile,special_handling_text=excluded.special_handling_text,updated_at=CURRENT_TIMESTAMP").bind(pid,...nums.map(k=>b[k]===""?null:(b[k]===undefined?null:b[k])),JSON.stringify(categories),String(b.prohibited_items_text||"").slice(0,4000),b.accepts_fragile?1:0,String(b.special_handling_text||"").slice(0,2000)).run();
+        return respond({ok:true,message:"Parcel restrictions saved."});
+      }
+      if (path === "/api/delivery/policies" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can update delivery terms."},403);
+        const b=await request.json(), keys=["cancellation_fee_requested","cancellation_fee_accepted","cancellation_fee_assigned","cancellation_fee_picked_up","cancellation_fee_out_for_delivery"];
+        if(keys.some(k=>!Number.isFinite(Number(b[k]??0))||Number(b[k]??0)<0))return respond({error:"Cancellation fees must be zero or a positive amount."},400);
+        const pid=access.membership.partner_id;
+        await env.DB.prepare("INSERT INTO delivery_partner_policies (partner_id,cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET cancellation_fee_requested=excluded.cancellation_fee_requested,cancellation_fee_accepted=excluded.cancellation_fee_accepted,cancellation_fee_assigned=excluded.cancellation_fee_assigned,cancellation_fee_picked_up=excluded.cancellation_fee_picked_up,cancellation_fee_out_for_delivery=excluded.cancellation_fee_out_for_delivery,terms_text=excluded.terms_text,updated_at=CURRENT_TIMESTAMP").bind(pid,...keys.map(k=>Number(b[k]??0)),String(b.terms_text||"").slice(0,4000)).run();
+        return respond({ok:true,message:"Cancellation fees and terms saved."});
+      }
       if (path === "/api/admin/job-roles" && request.method === "PATCH") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
         const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
