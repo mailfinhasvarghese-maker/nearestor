@@ -805,7 +805,7 @@ export default {
         if(access.error)return respond({error:access.error},access.status);
         if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only an owner or manager can add team accounts."},403);
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase(), name=String(body.display_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,60), password=String(body.password||""), role=String(body.role||"").toLowerCase();
-        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!["manager","dispatcher","delivery_person"].includes(role))return respond({error:"Provide a valid email, name and supported team role."},400);
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!["manager","dispatcher","delivery_person"].includes(role)||(access.membership.role==="manager"&&role==="manager"))return respond({error:"Provide a valid email, name and a role you are allowed to assign."},400);
         let account=await env.DB.prepare("SELECT id,role FROM user_accounts WHERE email=?").bind(email).first(), accountId=account?.id;
         if(account&&!["customer","provider"].includes(account.role))return respond({error:"This email belongs to a platform staff account."},409);
         if(!account){if(password.length<10||password.length>200)return respond({error:"For a new login, enter a password of at least 10 characters."},400);const salt=randomToken(),digest=await derivePassword(password,salt);const created=await env.DB.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?,'customer','en')").bind(email,name,salt,digest).run();accountId=created.meta.last_row_id;}
