@@ -98,11 +98,14 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   for(const [name,nameMl,nameHi,slug,description,sort] of mainCategorySeeds){
     await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,NULL)")
       .bind(name,nameMl,nameHi,slug,description,sort).run();
+    const existing=await db.prepare("SELECT id FROM categories WHERE slug=? OR LOWER(name)=LOWER(?) LIMIT 1").bind(slug,name).first();
+    if(existing) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=? WHERE id=?").bind(sort,existing.id).run();
   }
   // Add a dedicated marketplace category for registered local shops and food businesses.
   await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,?,?,?,NULL)")
     .bind("Shops & Restaurants","കടകളും റെസ്റ്റോറന്റുകളും","दुकानें और रेस्टोरेंट","shops-restaurants","Discover local shops, grocery stores, restaurants, cafés and bakeries.","grid",1,5).run();
-  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' LIMIT 1").first();
+  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' OR LOWER(name)=LOWER('Shops & Restaurants') LIMIT 1").first();
+  if(commerceCategory) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=5 WHERE id=?").bind(commerceCategory.id).run();
   if(commerceCategory){
     const commerceChildren=[
       ["Grocery Stores","പലചരക്ക് കടകൾ","किराना स्टोर","grocery-stores",1],
