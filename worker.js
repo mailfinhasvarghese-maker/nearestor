@@ -82,6 +82,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_assignments_person ON delivery_request_assignments(delivery_person_account_id,assigned_at)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_request_events (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, actor_account_id INTEGER NOT NULL, event_type TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(request_id) REFERENCES delivery_requests(id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(actor_account_id) REFERENCES user_accounts(id))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_request_events_request ON delivery_request_events(request_id,created_at)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_delivery_otps (request_id INTEGER PRIMARY KEY, otp_salt TEXT NOT NULL, otp_hash TEXT NOT NULL, otp_cipher TEXT NOT NULL, expires_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(request_id) REFERENCES delivery_requests(id))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, icon TEXT DEFAULT 'grid', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
@@ -896,6 +897,82 @@ export default {
         await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) VALUES (?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET delivery_person_account_id=excluded.delivery_person_account_id,assigned_by_account_id=excluded.assigned_by_account_id,assigned_at=CURRENT_TIMESTAMP").bind(requestId,partnerId,personId,access.account.id).run();
         await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assigned',?)").bind(requestId,partnerId,access.account.id,String(personId)).run();
         return respond({ok:true,message:"Delivery person assigned."});
+      }
+
+
+      if (path === "/api/delivery/person/requests" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const membership=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 LIMIT 1").bind(account.id).first();
+        if(!membership||membership.partner_status!=="active")return respond({error:"This account is not an active delivery person."},403);
+        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id WHERE ass.partner_id=? AND ass.delivery_person_account_id=? ORDER BY r.updated_at DESC LIMIT 100").bind(membership.partner_id,account.id).all();
+        return respond({partner:{company_name:membership.company_name},requests:rows.results||[]});
+      }
+
+      if (path === "/api/delivery/person/status" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const membership=await env.DB.prepare("SELECT u.partner_id,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 LIMIT 1").bind(account.id).first();
+        if(!membership||membership.partner_status!=="active")return respond({error:"This account is not an active delivery person."},403);
+        const body=await request.json(),requestId=Number.parseInt(body.request_id,10),action=String(body.action||"").toLowerCase();
+        if(!Number.isInteger(requestId)||requestId<1||!["pickup_completed","out_for_delivery","delivered"].includes(action))return respond({error:"Choose a valid delivery status."},400);
+        const row=await env.DB.prepare("SELECT r.id,r.status FROM delivery_requests r JOIN delivery_request_assignments ass ON ass.request_id=r.id WHERE r.id=? AND r.partner_id=? AND ass.delivery_person_account_id=? AND ass.partner_id=?").bind(requestId,membership.partner_id,account.id,membership.partner_id).first();
+        if(!row)return respond({error:"This delivery is not assigned to your account."},404);
+        const next={accepted:"pickup_completed",pickup_completed:"out_for_delivery",out_for_delivery:"delivered"};
+        if(next[row.status]!==action)return respond({error:"This delivery cannot move to that status. Refresh your assigned deliveries."},409);
+        if(action==="delivered"){
+          const otp=String(body.otp||"").replace(/\s/g,"");
+          if(!/^\d{6}$/.test(otp))return respond({error:"Enter the 6-digit recipient OTP."},400);
+          const record=await env.DB.prepare("SELECT otp_salt,otp_hash,expires_at,attempts FROM delivery_delivery_otps WHERE request_id=?").bind(requestId).first();
+          if(!record)return respond({error:"The delivery confirmation code is unavailable."},409);
+          if(new Date(record.expires_at.replace(" ","T")+"Z").getTime()<=Date.now())return respond({error:"This OTP has expired. Contact Nearestor support."},410);
+          if(Number(record.attempts)>=5)return respond({error:"Too many incorrect attempts. Confirmation is locked."},429);
+          const digest=await hashText(String(env.ADMIN_API_KEY||"")+":"+record.otp_salt+":"+otp);
+          if(digest!==record.otp_hash){
+            await env.DB.prepare("UPDATE delivery_delivery_otps SET attempts=attempts+1 WHERE request_id=? AND attempts<5").bind(requestId).run();
+            return respond({error:"Incorrect OTP. Check with the recipient and try again."},400);
+          }
+        }
+        if(action==="out_for_delivery"){
+          const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+          const salt=randomToken(),digest=await hashText(String(env.ADMIN_API_KEY||"")+":"+salt+":"+code);
+          const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(String(env.ADMIN_API_KEY||"")+"|nearestor-delivery-otp"));
+          const aesKey=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["encrypt"]);
+          const iv=crypto.getRandomValues(new Uint8Array(12));
+          const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,encoder.encode(code));
+          const cipher=tokenText(iv)+"."+tokenText(new Uint8Array(encrypted));
+          const updated=await env.DB.prepare("UPDATE delivery_requests SET status='out_for_delivery',updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='pickup_completed'").bind(requestId,membership.partner_id).run();
+          if(!updated.meta.changes)return respond({error:"Delivery status changed. Refresh and try again."},409);
+          await env.DB.prepare("INSERT INTO delivery_delivery_otps (request_id,otp_salt,otp_hash,otp_cipher,expires_at,attempts) VALUES (?,?,?,?,datetime('now','+12 hours'),0) ON CONFLICT(request_id) DO UPDATE SET otp_salt=excluded.otp_salt,otp_hash=excluded.otp_hash,otp_cipher=excluded.otp_cipher,expires_at=excluded.expires_at,attempts=0,created_at=CURRENT_TIMESTAMP").bind(requestId,salt,digest,cipher).run();
+        } else {
+          const updated=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status=?").bind(action,requestId,membership.partner_id,row.status).run();
+          if(!updated.meta.changes)return respond({error:"Delivery status changed. Refresh and try again."},409);
+          if(action==="delivered")await env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId).run();
+        }
+        await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,membership.partner_id,account.id,action,"").run();
+        return respond({ok:true,status:action,message:action==="pickup_completed"?"Pickup completed.":action==="out_for_delivery"?"Delivery is now out for delivery.":"OTP verified. Delivery marked as delivered."});
+      }
+
+      if (path === "/api/delivery/my-requests" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        if(!["customer","provider"].includes(account.role))return respond({error:"This account cannot view customer delivery requests."},403);
+        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,p.company_name,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,o.otp_hash,o.otp_cipher,o.expires_at,o.attempts FROM delivery_requests r JOIN delivery_partners p ON p.id=r.partner_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_delivery_otps o ON o.request_id=r.id WHERE r.customer_account_id=? ORDER BY r.created_at DESC LIMIT 100").bind(account.id).all();
+        const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
+        const requests=await Promise.all((rows.results||[]).map(async r=>{
+          let otp=null;
+          if(r.status==="out_for_delivery"&&r.otp_hash&&r.otp_cipher&&r.expires_at&&new Date(r.expires_at.replace(" ","T")+"Z").getTime()>Date.now()&&Number(r.attempts)<5){
+            try{
+              const parts=String(r.otp_cipher).split(".");
+              const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(String(env.ADMIN_API_KEY||"")+"|nearestor-delivery-otp"));
+              const aesKey=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["decrypt"]);
+              otp=new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(parts[0])},aesKey,decode(parts[1])));
+            }catch(_){otp=null;}
+          }
+          const {otp_hash,otp_cipher,expires_at,attempts,...safe}=r;
+          return {...safe,otp,otp_expires_at:otp?expires_at:null};
+        }));
+        return respond({requests});
       }
 
       if (path === "/api/delivery/me" && request.method === "GET") {
