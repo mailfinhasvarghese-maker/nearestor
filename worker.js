@@ -74,11 +74,69 @@ async function runSchema(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_parcel_rules (partner_id INTEGER PRIMARY KEY, max_weight_kg REAL, max_length_cm REAL, max_width_cm REAL, max_height_cm REAL, accepted_categories_json TEXT NOT NULL DEFAULT '[]', prohibited_items_text TEXT NOT NULL DEFAULT '', accepts_fragile INTEGER NOT NULL DEFAULT 0, special_handling_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(partner_id) REFERENCES delivery_partners(id))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_partner_policies (partner_id INTEGER PRIMARY KEY, cancellation_fee_requested REAL NOT NULL DEFAULT 0, cancellation_fee_accepted REAL NOT NULL DEFAULT 0, cancellation_fee_assigned REAL NOT NULL DEFAULT 0, cancellation_fee_picked_up REAL NOT NULL DEFAULT 0, cancellation_fee_out_for_delivery REAL NOT NULL DEFAULT 0, terms_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(partner_id) REFERENCES delivery_partners(id))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS delivery_person_profiles (partner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, phone TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(partner_id,account_id), FOREIGN KEY(partner_id,account_id) REFERENCES delivery_partner_users(partner_id,account_id))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_account_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, pickup_address TEXT NOT NULL, pickup_lat REAL NOT NULL, pickup_lng REAL NOT NULL, pickup_panchayat_id INTEGER NOT NULL, dropoff_address TEXT NOT NULL, dropoff_lat REAL NOT NULL, dropoff_lng REAL NOT NULL, dropoff_panchayat_id INTEGER NOT NULL, sender_name TEXT NOT NULL, sender_phone TEXT NOT NULL, recipient_name TEXT NOT NULL, recipient_phone TEXT NOT NULL, parcel_category TEXT NOT NULL, weight_kg REAL NOT NULL, fragile INTEGER NOT NULL DEFAULT 0, road_distance_km REAL NOT NULL, estimated_minutes INTEGER NOT NULL, quoted_fee_inr REAL NOT NULL, status TEXT NOT NULL DEFAULT 'requested', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(customer_account_id) REFERENCES user_accounts(id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(pickup_panchayat_id) REFERENCES delivery_panchayats(id), FOREIGN KEY(dropoff_panchayat_id) REFERENCES delivery_panchayats(id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_requests_customer ON delivery_requests(customer_account_id,created_at)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_requests_partner ON delivery_requests(partner_id,status,created_at)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, icon TEXT DEFAULT 'grid', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
 }
+
+async function orsApi(env, path, options = {}) {
+  if (!env.ORS_API_KEY) throw new Error("Delivery maps are not configured yet. Please try again later.");
+  const response = await fetch("https://api.heigit.org" + path, {
+    ...options, headers: { "Authorization": env.ORS_API_KEY, ...(options.headers || {}) }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(data.error?.message || data.error || data.message || "The mapping service is temporarily unavailable.").slice(0,240));
+  return data;
+}
+async function getDeliveryRoute(env, pickup, dropoff) {
+  const data = await orsApi(env, "/openrouteservice/v2/directions/driving-car/geojson", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({coordinates:[[pickup.lng,pickup.lat],[dropoff.lng,dropoff.lat]],instructions:false})
+  });
+  const feature=data.features?.[0], summary=feature?.properties?.summary;
+  if(!summary || !Number.isFinite(Number(summary.distance)) || !Number.isFinite(Number(summary.duration))) throw new Error("A drivable route could not be found between these locations.");
+  const coords=feature.geometry?.coordinates||[], step=Math.max(1,Math.ceil(coords.length/180));
+  return {distance_km:Number(summary.distance)/1000,duration_minutes:Number(summary.duration)/60,route:coords.filter((_,i)=>i%step===0||i===coords.length-1).map(([lng,lat])=>[lat,lng])};
+}
+async function calculateDeliveryQuotes(env, body) {
+  const pickup={lat:Number(body.pickup_lat),lng:Number(body.pickup_lng)}, dropoff={lat:Number(body.dropoff_lat),lng:Number(body.dropoff_lng)};
+  const pickupPanchayat=Number.parseInt(body.pickup_panchayat_id,10), dropoffPanchayat=Number.parseInt(body.dropoff_panchayat_id,10);
+  const weight=Number(body.weight_kg), category=String(body.category||"").trim().slice(0,60), fragile=body.fragile===true;
+  const valid=[pickup.lat,pickup.lng,dropoff.lat,dropoff.lng].every(Number.isFinite)&&Math.abs(pickup.lat)<=90&&Math.abs(dropoff.lat)<=90&&Math.abs(pickup.lng)<=180&&Math.abs(dropoff.lng)<=180;
+  if(!valid||!Number.isInteger(pickupPanchayat)||pickupPanchayat<1||!Number.isInteger(dropoffPanchayat)||dropoffPanchayat<1||!Number.isFinite(weight)||weight<=0||weight>100||!category) throw new Error("Enter valid pickup and destination locations, Panchayats, parcel weight and category.");
+  const [pa,da]=await Promise.all([
+    env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(pickupPanchayat).first(),
+    env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(dropoffPanchayat).first()
+  ]);
+  if(!pa||!da)throw new Error("Choose active pickup and destination Panchayats.");
+  const route=await getDeliveryRoute(env,pickup,dropoff);
+  const partners=await env.DB.prepare("SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a1 ON a1.partner_id=p.id AND a1.panchayat_id=? AND a1.active=1 JOIN delivery_partner_service_areas a2 ON a2.partner_id=p.id AND a2.panchayat_id=? AND a2.active=1 WHERE p.status='active' ORDER BY p.company_name").bind(pickupPanchayat,dropoffPanchayat).all();
+  const offers=[], parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()), part=k=>parts.find(x=>x.type===k)?.value;
+  const day=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(part("weekday")), minutes=Number(part("hour"))*60+Number(part("minute"));
+  for(const partner of partners.results||[]){
+    const [bands,rules,hours,policies]=await Promise.all([
+      env.DB.prepare("SELECT min_distance_km,max_distance_km,base_fee_inr,included_weight_kg,extra_per_kg_inr FROM delivery_partner_pricing WHERE partner_id=? AND active=1 ORDER BY min_distance_km").bind(partner.id).all(),
+      env.DB.prepare("SELECT max_weight_kg,accepted_categories_json,accepts_fragile FROM delivery_partner_parcel_rules WHERE partner_id=?").bind(partner.id).first(),
+      env.DB.prepare("SELECT opens_at,closes_at,is_closed FROM delivery_partner_hours WHERE partner_id=? AND weekday=?").bind(partner.id,day).first(),
+      env.DB.prepare("SELECT cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text FROM delivery_partner_policies WHERE partner_id=?").bind(partner.id).first()
+    ]);
+    if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg))continue;
+    if(fragile&&rules&&!Number(rules.accepts_fragile))continue;
+    if(rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase()))continue;}
+    if(hours&&(Number(hours.is_closed)||!hours.opens_at||!hours.closes_at||minutes<Number(hours.opens_at.slice(0,2))*60+Number(hours.opens_at.slice(3,5))||minutes>Number(hours.closes_at.slice(0,2))*60+Number(hours.closes_at.slice(3,5))))continue;
+    const band=(bands.results||[]).find(b=>route.distance_km>=Number(b.min_distance_km)&&route.distance_km<=Number(b.max_distance_km));
+    if(!band)continue;
+    const price=Math.round((Number(band.base_fee_inr)+Math.max(0,weight-Number(band.included_weight_kg))*Number(band.extra_per_kg_inr))*100)/100;
+    offers.push({partner_id:partner.id,company_name:partner.company_name,price_inr:price,distance_km:Number(route.distance_km.toFixed(2)),duration_minutes:Math.round(route.duration_minutes),terms_text:policies?.terms_text||"",cancellation_fees:{requested:Number(policies?.cancellation_fee_requested||0),accepted:Number(policies?.cancellation_fee_accepted||0),assigned:Number(policies?.cancellation_fee_assigned||0),picked_up:Number(policies?.cancellation_fee_picked_up||0),out_for_delivery:Number(policies?.cancellation_fee_out_for_delivery||0)}});
+  }
+  offers.sort((a,b)=>a.price_inr-b.price_inr);
+  return {route,offers,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
+}
+
 async function getAccount(request, db) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -762,6 +820,40 @@ export default {
         await env.DB.prepare("INSERT INTO delivery_partner_service_areas (partner_id,panchayat_id,active) VALUES (?,?,?) ON CONFLICT(partner_id,panchayat_id) DO UPDATE SET active=excluded.active").bind(partnerId,panchayatId,active).run();
         return respond({ok:true,message:active?"Panchayat assigned to delivery partner.":"Panchayat removed from active coverage."});
       }
+
+      if (path === "/api/delivery/areas" && request.method === "GET") {
+        const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name FROM delivery_panchayats WHERE active=1 ORDER BY district,panchayat_name").all();
+        return respond({panchayats:rows.results||[]});
+      }
+      if (path === "/api/delivery/geocode" && request.method === "GET") {
+        if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,160);
+        if(q.length<3)return respond({features:[]});
+        const data=await orsApi(env,"/pelias/v1/autocomplete?text="+encodeURIComponent(q+" Kerala India")+"&size=6&boundary.country=IND");
+        return respond({features:(data.features||[]).map(f=>({label:f.properties?.label||f.properties?.name||"Selected place",lat:f.geometry?.coordinates?.[1],lng:f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
+      }
+      if (path === "/api/delivery/quotes" && request.method === "POST") {
+        if(await rateLimited(env.DB,"delivery-quotes:"+ip,12,60))return respond({error:"Too many quote requests. Please wait a moment."},429);
+        try{return respond(await calculateDeliveryQuotes(env,await request.json()));}
+        catch(error){return respond({error:String(error.message||"Could not calculate delivery quotes.")},400);}
+      }
+      if (path === "/api/delivery/requests" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in before requesting a delivery."},401);
+        if(!["customer","provider"].includes(account.role))return respond({error:"This account cannot create a customer delivery request."},403);
+        if(await rateLimited(env.DB,"delivery-booking:"+account.id,5,3600))return respond({error:"Too many delivery requests. Please try again later."},429);
+        const body=await request.json(), partnerId=Number.parseInt(body.partner_id,10);
+        if(!Number.isInteger(partnerId)||partnerId<1)return respond({error:"Choose a delivery partner quote first."},400);
+        const fields={pickup_address:String(body.pickup_address||"").trim().slice(0,300),dropoff_address:String(body.dropoff_address||"").trim().slice(0,300),sender_name:String(body.sender_name||"").trim().slice(0,100),sender_phone:String(body.sender_phone||"").trim().slice(0,60),recipient_name:String(body.recipient_name||"").trim().slice(0,100),recipient_phone:String(body.recipient_phone||"").trim().slice(0,60)};
+        if(Object.values(fields).some(x=>!x))return respond({error:"Complete both addresses and sender/recipient contact details."},400);
+        let quote;try{quote=await calculateDeliveryQuotes(env,body);}catch(error){return respond({error:String(error.message||"Could not validate the delivery quote.")},400);}
+        const offer=quote.offers.find(x=>x.partner_id===partnerId);
+        if(!offer)return respond({error:"That delivery partner is no longer available for these locations or parcel details. Please refresh the quotes."},409);
+        const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(account.id,partnerId,fields.pickup_address,Number(body.pickup_lat),Number(body.pickup_lng),quote.pickup_panchayat_id,fields.dropoff_address,Number(body.dropoff_lat),Number(body.dropoff_lng),quote.dropoff_panchayat_id,fields.sender_name,fields.sender_phone,fields.recipient_name,fields.recipient_phone,quote.category,quote.weight_kg,quote.fragile?1:0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr).run();
+        return respond({ok:true,request_id:result.meta.last_row_id,partner:offer,status:"requested",message:"Your delivery request has been sent. The delivery partner will review it."},201);
+      }
+
       if (path === "/api/delivery/me" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
