@@ -13,6 +13,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}.panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:17px;margin-bottom:14px}.panel h2{font-size:17px;margin:0 0 4px}.hint{color:var(--muted);font-size:12px;margin:0 0 14px}
 .field{display:flex;flex-direction:column;gap:5px;min-width:0;position:relative}.field label{font-size:12px;font-weight:750;color:#536273}.field input,.field select{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit;min-height:43px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.full{grid-column:1/-1}
 .address-list{display:none;position:absolute;z-index:1000;top:100%;left:0;right:0;background:white;border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 25px #183d2a18;max-height:220px;overflow:auto}.address-list button{display:block;width:100%;padding:10px;text-align:left;background:white;border:0;border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink)}.address-list button:hover{background:#eef8f4}.address-list .search-message{padding:10px;color:var(--muted);font-size:12px;line-height:1.45}
+.pickup-choice{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pickup-choice label{font-size:12px;font-weight:750;color:#536273}.pickup-choice select{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit}.pickup-business-note{font-size:11px;color:var(--muted);margin-top:4px}
 #deliveryMap{height:360px;border:1px solid var(--line);border-radius:12px;z-index:1;background:#eef3f1}.map-controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.btn{border:0;border-radius:9px;padding:11px 15px;font-weight:750;cursor:pointer}.primary{background:var(--navy);color:white}.soft{background:#e8f6f1;color:var(--navy)}.outline{background:white;border:1px solid var(--line);color:var(--navy)}.btn:disabled{opacity:.55;cursor:not-allowed}
 .check{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}.check input{width:17px;height:17px;accent-color:var(--teal)}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.notice{padding:11px 13px;border-radius:9px;background:#edf7f3;color:#315b4e;font-size:13px;margin:12px 0}.notice.error{background:#fff0f0;color:#9a2c2c}
@@ -33,7 +34,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <h2>1. Pickup and destination</h2>
 <p class="hint">Search for an address or choose a point directly on the map. Select which location you are placing on the map first.</p>
 <div class="grid">
-<div class="field full"><label for="pickupAddress">Pickup address</label><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div>
+<div class="field full"><div class="pickup-choice"><label for="pickupType">Pickup address</label><select id="pickupType"><option value="address">Enter an address</option><option value="business">Choose a shop or restaurant</option></select></div><div id="pickupAddressSearch"><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div><div id="pickupBusinessSearch" class="hidden"><input id="pickupBusinessInput" autocomplete="off" placeholder="Search registered shops and restaurants"><div class="address-list" id="pickupBusinessSuggestions"></div><div class="pickup-business-note">Only approved, active Nearestor shops and restaurants with a saved map location appear here.</div></div></div>
 <div class="field"><label for="pickupPanchayat">Pickup Panchayat</label><select id="pickupPanchayat"><option value="">Loading Panchayats…</option></select></div>
 <div class="field"><label for="pickupBuilding">House / building / apartment name *</label><input id="pickupBuilding" maxlength="160" placeholder="House or apartment name" required></div>
 <div class="field"><label for="pickupFloor">Floor number</label><input id="pickupFloor" maxlength="40" placeholder="e.g. 2nd floor"></div>
@@ -88,7 +89,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const API="https://api.nearestor.com",tokenKey="nattukaar_token",token=localStorage.getItem(tokenKey)||"", $=id=>document.getElementById(id);
-const state={pickup:null,dropoff:null,active:"pickup",panchayats:[],offers:[],selected:null,route:null};
+const state={pickup:null,dropoff:null,pickupBusiness:null,active:"pickup",panchayats:[],offers:[],selected:null,route:null};
 const map=L.map("deliveryMap").setView([10.35,76.25],8);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
 const markers=L.layerGroup().addTo(map);let routeLine=null,searchTimers={pickup:null,dropoff:null},searchControllers={pickup:null,dropoff:null};
@@ -97,8 +98,56 @@ function showStatus(message,error=false){const el=$("formStatus");el.textContent
 function api(path,options={}){return fetch(API+path,{...options,headers:{...(options.headers||{}),...(token?{Authorization:"Bearer "+token}:{})}}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed.");return d;});}
 function setActive(which){state.active=which;$("mapMode").textContent="Tap the map to set the "+(which==="pickup"?"pickup":"destination")+" pin.";$("setPickup").classList.toggle("primary",which==="pickup");$("setPickup").classList.toggle("soft",which!=="pickup");$("setDropoff").classList.toggle("primary",which==="dropoff");$("setDropoff").classList.toggle("outline",which!=="dropoff");}
 function renderMarkers(){markers.clearLayers();if(state.pickup)L.marker([state.pickup.lat,state.pickup.lng]).addTo(markers).bindPopup("Pickup");if(state.dropoff)L.marker([state.dropoff.lat,state.dropoff.lng]).addTo(markers).bindPopup("Destination");}
-function chooseLocation(which,place){const point={lat:Number(place.lat),lng:Number(place.lng),label:place.label||"Map pin"};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return;state[which]=point;$(which==="pickup"?"pickupAddress":"dropoffAddress").value=point.label;$(which==="pickup"?"pickupSuggestions":"dropoffSuggestions").style.display="none";renderMarkers();if(state.pickup&&state.dropoff)map.fitBounds(L.latLngBounds([[state.pickup.lat,state.pickup.lng],[state.dropoff.lat,state.dropoff.lng]]).pad(.25));else map.setView([point.lat,point.lng],14);state.offers=[];state.selected=null;$("quotes").style.display="none";}
+function chooseLocation(which,place){const point={lat:Number(place.lat),lng:Number(place.lng),label:place.label||"Map pin"};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return;state[which]=point;if(which==="pickup")state.pickupBusiness=null;$(which==="pickup"?"pickupAddress":"dropoffAddress").value=point.label;$(which==="pickup"?"pickupSuggestions":"dropoffSuggestions").style.display="none";renderMarkers();if(state.pickup&&state.dropoff)map.fitBounds(L.latLngBounds([[state.pickup.lat,state.pickup.lng],[state.dropoff.lat,state.dropoff.lng]]).pad(.25));else map.setView([point.lat,point.lng],14);state.offers=[];state.selected=null;$("quotes").style.display="none";}
 map.on("click",e=>{chooseLocation(state.active,{lat:e.latlng.lat,lng:e.latlng.lng,label:"Map pin selected"});});
+
+const pickupType=$("pickupType"),pickupBusinessInput=$("pickupBusinessInput"),pickupBusinessBox=$("pickupBusinessSuggestions");
+let businessTimer=null,businessController=null;
+pickupType.addEventListener("change",()=>{
+  const businessMode=pickupType.value==="business";
+  $("pickupAddressSearch").classList.toggle("hidden",businessMode);
+  $("pickupBusinessSearch").classList.toggle("hidden",!businessMode);
+  state.pickup=null;state.pickupBusiness=null;renderMarkers();$("pickupAddress").value="";
+  $("pickupBuilding").value="";$("pickupLocality").value="";$("pickupPanchayat").value="";
+  pickupBusinessInput.value="";pickupBusinessBox.style.display="none";
+  $("quotes").style.display="none";state.offers=[];state.selected=null;
+});
+pickupBusinessInput.addEventListener("input",()=>{
+  state.pickup=null;state.pickupBusiness=null;clearTimeout(businessTimer);
+  if(businessController)businessController.abort();
+  const q=pickupBusinessInput.value.trim();
+  if(q.length<2){pickupBusinessBox.style.display="none";return;}
+  businessTimer=setTimeout(async()=>{
+    businessController=new AbortController();
+    try{
+      const result=await api("/api/delivery/businesses?q="+encodeURIComponent(q),{signal:businessController.signal});
+      pickupBusinessBox.innerHTML="";
+      (result.businesses||[]).forEach(place=>{
+        const button=document.createElement("button");button.type="button";
+        button.textContent=place.name+" — "+[place.town,place.district].filter(Boolean).join(", ");
+        button.addEventListener("click",()=>{
+          chooseLocation("pickup",{lat:place.lat,lng:place.lng,label:place.address_label});
+          state.pickupBusiness={id:place.id,name:place.name};
+          pickupBusinessInput.value=place.name;pickupBusinessBox.style.display="none";
+          $("pickupAddress").value=place.address_label;
+          $("pickupBuilding").value=place.name;
+          $("pickupLocality").value=place.town||"";
+          $("pickupLandmark").value="";
+          if(place.panchayat_id)$("pickupPanchayat").value=String(place.panchayat_id);
+          else $("pickupPanchayat").value="";
+          $("mapMode").textContent="Pickup set to "+place.name+". You can adjust the pickup pin on the map.";
+          setActive("pickup");$("quotes").style.display="none";state.offers=[];state.selected=null;
+        });
+        pickupBusinessBox.appendChild(button);
+      });
+      if(!pickupBusinessBox.children.length){const empty=document.createElement("div");empty.className="search-message";empty.textContent="No approved shop or restaurant found. Ask the business to register on Nearestor and complete its address and map location.";pickupBusinessBox.appendChild(empty);}
+      pickupBusinessBox.style.display="block";
+    }catch(error){
+      if(error.name!=="AbortError"){pickupBusinessBox.innerHTML='<div class="search-message">'+esc(error.message||"Business search is temporarily unavailable.")+"</div>";pickupBusinessBox.style.display="block";}
+    }
+  },350);
+});
+
 ["pickup","dropoff"].forEach(which=>{
  const input=$(which==="pickup"?"pickupAddress":"dropoffAddress"),box=$(which==="pickup"?"pickupSuggestions":"dropoffSuggestions");
  input.addEventListener("input",()=>{state[which]=null;clearTimeout(searchTimers[which]);if(searchControllers[which])searchControllers[which].abort();const q=input.value.trim();if(q.length<3){box.style.display="none";return;}searchTimers[which]=setTimeout(async()=>{searchControllers[which]=new AbortController();try{const d=await api("/api/delivery/geocode?q="+encodeURIComponent(q),{signal:searchControllers[which].signal});box.innerHTML="";(d.features||[]).forEach(p=>{const b=document.createElement("button");b.type="button";b.textContent=p.label;b.addEventListener("click",()=>chooseLocation(which,p));box.appendChild(b);});if(!box.children.length){const b=document.createElement("button");b.textContent="No matching address. Select the point on the map.";box.appendChild(b);}box.style.display="block";}catch(e){if(e.name!=="AbortError"){box.innerHTML='<div class="search-message">'+esc(e.message||"Address search is temporarily unavailable.")+' You can still select the location directly on the map.</div>';box.style.display="block";}}},450);});
