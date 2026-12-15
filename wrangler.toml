@@ -2,6 +2,13 @@ name = "kerala-marketplace-api-v2"
 main = "worker.js"
 compatibility_date = "2026-10-21"
 
+# Preserve dashboard-managed variables during Wrangler deployments.
+keep_vars = true
+
+# Prevent deployments from succeeding if Google sign-in's secret is missing.
+[secrets]
+required = ["GOOGLE_CLIENT_ID"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "kerala-marketplace-db"
