@@ -118,10 +118,11 @@ async function calculateDeliveryQuotes(env, body) {
   const offers=[], parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()), part=k=>parts.find(x=>x.type===k)?.value;
   const day=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(part("weekday")), minutes=Number(part("hour"))*60+Number(part("minute"));
   for(const partner of partners.results||[]){
-    const [bands,rules,hours]=await Promise.all([
+    const [bands,rules,hours,policies]=await Promise.all([
       env.DB.prepare("SELECT min_distance_km,max_distance_km,base_fee_inr,included_weight_kg,extra_per_kg_inr FROM delivery_partner_pricing WHERE partner_id=? AND active=1 ORDER BY min_distance_km").bind(partner.id).all(),
       env.DB.prepare("SELECT max_weight_kg,accepted_categories_json,accepts_fragile FROM delivery_partner_parcel_rules WHERE partner_id=?").bind(partner.id).first(),
-      env.DB.prepare("SELECT opens_at,closes_at,is_closed FROM delivery_partner_hours WHERE partner_id=? AND weekday=?").bind(partner.id,day).first()
+      env.DB.prepare("SELECT opens_at,closes_at,is_closed FROM delivery_partner_hours WHERE partner_id=? AND weekday=?").bind(partner.id,day).first(),
+      env.DB.prepare("SELECT cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text FROM delivery_partner_policies WHERE partner_id=?").bind(partner.id).first()
     ]);
     if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg))continue;
     if(fragile&&rules&&!Number(rules.accepts_fragile))continue;
@@ -130,7 +131,7 @@ async function calculateDeliveryQuotes(env, body) {
     const band=(bands.results||[]).find(b=>route.distance_km>=Number(b.min_distance_km)&&route.distance_km<=Number(b.max_distance_km));
     if(!band)continue;
     const price=Math.round((Number(band.base_fee_inr)+Math.max(0,weight-Number(band.included_weight_kg))*Number(band.extra_per_kg_inr))*100)/100;
-    offers.push({partner_id:partner.id,company_name:partner.company_name,price_inr:price,distance_km:Number(route.distance_km.toFixed(2)),duration_minutes:Math.round(route.duration_minutes),phone:partner.phone});
+    offers.push({partner_id:partner.id,company_name:partner.company_name,price_inr:price,distance_km:Number(route.distance_km.toFixed(2)),duration_minutes:Math.round(route.duration_minutes),terms_text:policies?.terms_text||"",cancellation_fees:{requested:Number(policies?.cancellation_fee_requested||0),accepted:Number(policies?.cancellation_fee_accepted||0),assigned:Number(policies?.cancellation_fee_assigned||0),picked_up:Number(policies?.cancellation_fee_picked_up||0),out_for_delivery:Number(policies?.cancellation_fee_out_for_delivery||0)}});
   }
   offers.sort((a,b)=>a.price_inr-b.price_inr);
   return {route,offers,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
