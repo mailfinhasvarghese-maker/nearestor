@@ -89,20 +89,19 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
 }
 
-async function orsApi(env, path, options = {}) {
-  if (!env.ORS_API_KEY) {
-    const error = new Error("Delivery map service is not configured. The site administrator must add the ORS_API_KEY secret to the Cloudflare Worker.");
+async function geoapifyRequest(env, endpoint, params) {
+  if (!env.GEOAPIFY_API_KEY) {
+    const error = new Error("Delivery maps are not configured. The site administrator must add the GEOAPIFY_API_KEY secret to the Cloudflare Worker.");
     error.status = 503;
     throw error;
   }
+  const query = new URLSearchParams({ ...params, apiKey: env.GEOAPIFY_API_KEY });
   let response;
   try {
-    response = await fetch("https://api.heigit.org" + path, {
-      ...options, headers: { "Authorization": env.ORS_API_KEY, ...(options.headers || {}) }
-    });
+    response = await fetch("https://api.geoapify.com" + endpoint + "?" + query.toString());
   } catch (cause) {
-    console.error("HeiGIT network request failed", { service: path.startsWith("/pelias/") ? "geocoding" : "routing", message: String(cause?.message || cause).slice(0,160) });
-    const error = new Error("The address service could not be reached. Please try again or select the point on the map.");
+    console.error("Geoapify network request failed", { service: endpoint, message: String(cause?.message || cause).slice(0,160) });
+    const error = new Error("The location service could not be reached. Please try again or select the point on the map.");
     error.status = 503;
     throw error;
   }
@@ -110,13 +109,12 @@ async function orsApi(env, path, options = {}) {
   let data = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
   if (!response.ok) {
-    const service = path.startsWith("/pelias/") ? "geocoding" : "road routing";
-    console.error("HeiGIT API returned an error", { service, status: response.status, response: raw.slice(0,300) });
-    let message = "The " + service + " service is temporarily unavailable. Please try again or select the point on the map.";
+    console.error("Geoapify API returned an error", { service: endpoint, status: response.status, response: raw.slice(0,240) });
+    let message = "The location service is temporarily unavailable. Please try again or select the point on the map.";
     if (response.status === 401 || response.status === 403) {
-      message = "The mapping service rejected its API key. The site administrator must check the ORS_API_KEY secret in Cloudflare.";
+      message = "Geoapify rejected its API key. The site administrator must check the GEOAPIFY_API_KEY secret in Cloudflare.";
     } else if (response.status === 429) {
-      message = "The mapping service has reached its request limit. Please wait and try again.";
+      message = "The Geoapify request limit has been reached. Please wait and try again.";
     }
     const error = new Error(message);
     error.status = response.status === 429 ? 429 : response.status >= 500 ? 503 : response.status;
@@ -125,14 +123,26 @@ async function orsApi(env, path, options = {}) {
   return data;
 }
 async function getDeliveryRoute(env, pickup, dropoff) {
-  const data = await orsApi(env, "/openrouteservice/v2/directions/driving-car/geojson", {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({coordinates:[[pickup.lng,pickup.lat],[dropoff.lng,dropoff.lat]],instructions:false})
+  const data = await geoapifyRequest(env, "/v1/routing", {
+    waypoints: pickup.lat + "," + pickup.lng + "|" + dropoff.lat + "," + dropoff.lng,
+    mode: "drive",
+    format: "geojson",
+    units: "metric"
   });
-  const feature=data.features?.[0], summary=feature?.properties?.summary;
-  if(!summary || !Number.isFinite(Number(summary.distance)) || !Number.isFinite(Number(summary.duration))) throw new Error("A drivable route could not be found between these locations.");
-  const coords=feature.geometry?.coordinates||[], step=Math.max(1,Math.ceil(coords.length/180));
-  return {distance_km:Number(summary.distance)/1000,duration_minutes:Number(summary.duration)/60,route:coords.filter((_,i)=>i%step===0||i===coords.length-1).map(([lng,lat])=>[lat,lng])};
+  const feature = data.features?.[0], props = feature?.properties;
+  if (!props || !Number.isFinite(Number(props.distance)) || !Number.isFinite(Number(props.time))) {
+    throw new Error("A drivable route could not be found between these locations.");
+  }
+  let coords = feature.geometry?.coordinates || [];
+  if (coords.length && Array.isArray(coords[0]?.[0])) coords = coords.flat();
+  const step = Math.max(1, Math.ceil(coords.length / 180));
+  return {
+    distance_km: Number(props.distance) / 1000,
+    duration_minutes: Number(props.time) / 60,
+    route: coords.filter((_, i) => i % step === 0 || i === coords.length - 1)
+      .filter(point => Array.isArray(point) && Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])))
+      .map(([lng, lat]) => [lat, lng])
+  };
 }
 async function calculateDeliveryQuotes(env, body) {
   const pickup={lat:Number(body.pickup_lat),lng:Number(body.pickup_lng)}, dropoff={lat:Number(body.dropoff_lat),lng:Number(body.dropoff_lng)};
@@ -862,8 +872,10 @@ export default {
         const q=String(url.searchParams.get("q")||"").trim().slice(0,160);
         if(q.length<3)return respond({features:[]});
         try {
-          const data=await orsApi(env,"/pelias/v1/autocomplete?text="+encodeURIComponent(q+" Kerala India")+"&size=6&boundary.country=IND");
-          return respond({features:(data.features||[]).map(f=>({label:f.properties?.label||f.properties?.name||"Selected place",lat:f.geometry?.coordinates?.[1],lng:f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
+          const data=await geoapifyRequest(env,"/v1/geocode/autocomplete",{
+            text:q+" Kerala India",limit:"6",filter:"countrycode:in",format:"geojson"
+          });
+          return respond({features:(data.features||[]).map(f=>({label:f.properties?.formatted||f.properties?.name||"Selected place",lat:f.properties?.lat??f.geometry?.coordinates?.[1],lng:f.properties?.lon??f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
         } catch (error) {
           return respond({error:String(error.message||"Address search is temporarily unavailable.")},Number(error.status)||503);
         }
