@@ -1758,6 +1758,11 @@ function requestCustomerLocation(){if(!navigator.geolocation){toast("This browse
 let mode = 'booking';
 let selected = null;
 let authMode='login', currentAccount=null, authToken=localStorage.getItem('nattukaar_token')||'', pendingProvider=null;
+function completeAuthReturn(){
+ const raw=new URLSearchParams(location.search).get('return_to')||'';
+ if(!raw||!raw.startsWith('/')||raw.startsWith('//')||raw.includes('\\'))return false;
+ try{const target=new URL(raw,location.origin);if(target.origin!==location.origin)return false;location.replace(target.pathname+target.search+target.hash);return true;}catch(_){return false;}
+}
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({
@@ -2073,6 +2078,7 @@ async function completeSocialSignIn(provider,idToken){
   if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);
   updateAuthButtons();closeAuth();toast('Signed in successfully.');
   if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}
+  if(completeAuthReturn())return;
   if(pendingProvider){const p=pendingProvider;pendingProvider=null;openModal('booking',p);}
  }catch(error){status.textContent=error.message;}
 }
@@ -2513,6 +2519,8 @@ $('authForm').addEventListener('submit',async function(e){
  try{const payload={email:$('auth_email').value.trim(),password:$('auth_password').value};const registering=authMode==='register';if(registering){payload.display_name=$('auth_displayName').value.trim();}
  const r=await fetch('https://api.nearestor.com/api/auth/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');
  authToken=d.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();closeAuth();
+ if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}
+ if(completeAuthReturn())return;
  if(registering){$('registrationLanguageSelect').value=currentAccount.language||'en';$('registrationLanguageMessage').textContent='You can change this later from Account settings.';$('registrationLanguageBg').classList.add('open');document.body.style.overflow='hidden';}
  toast(registering?'Account created successfully.':'Signed in successfully.');
  if(pendingProvider){const p=pendingProvider;pendingProvider=null;openModal('booking',p);}
@@ -2760,7 +2768,7 @@ document.querySelectorAll('[data-mobile-nav]').forEach(function(button){
 });
 
 $('year').textContent = new Date().getFullYear();
-refreshAccount().then(()=>{if(!currentAccount)offerMalayalamForKeralaVisitors();});
+refreshAccount().then(()=>{const hasReturn=!!new URLSearchParams(location.search).get('return_to');if(hasReturn){if(currentAccount&&['admin','staff'].includes(currentAccount.role))return;if(currentAccount)completeAuthReturn();else openAuth('login');}else if(!currentAccount)offerMalayalamForKeralaVisitors();});
 initProviderMap();
 // Provider listings must load independently of the category-management API.
  // A category endpoint or category-card rendering failure must never block services.
