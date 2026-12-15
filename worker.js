@@ -87,6 +87,24 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
+  // Add a dedicated marketplace category for registered local shops and food businesses.
+  await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,?,?,?,NULL)")
+    .bind("Shops & Restaurants","കടകളും റെസ്റ്റോറന്റുകളും","दुकानें और रेस्टोरेंट","shops-restaurants","Discover local shops, grocery stores, restaurants, cafés and bakeries.","grid",1,5).run();
+  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' LIMIT 1").first();
+  if(commerceCategory){
+    const commerceChildren=[
+      ["Grocery Stores","പലചരക്ക് കടകൾ","किराना स्टोर","grocery-stores",1],
+      ["Supermarkets","സൂപ്പർമാർക്കറ്റുകൾ","सुपरमार्केट","supermarkets",2],
+      ["Restaurants","റെസ്റ്റോറന്റുകൾ","रेस्टोरेंट","restaurants",3],
+      ["Cafés","കഫേകൾ","कैफ़े","cafes",4],
+      ["Bakeries","ബേക്കറികൾ","बेकरी","bakeries",5],
+      ["Other Shops","മറ്റ് കടകൾ","अन्य दुकानകൾ","other-shops",6]
+    ];
+    for(const [name,nameMl,nameHi,slug,sort] of commerceChildren){
+      await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,?)")
+        .bind(name,nameMl,nameHi,slug,"Local "+name.toLowerCase()+" available for nearby customers.",sort,commerceCategory.id).run();
+    }
+  }
 }
 
 async function geoapifyRequest(env, endpoint, params) {
@@ -869,6 +887,28 @@ export default {
       if (path === "/api/delivery/areas" && request.method === "GET") {
         const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name FROM delivery_panchayats WHERE active=1 ORDER BY district,panchayat_name").all();
         return respond({panchayats:rows.results||[]});
+      }
+      if (path === "/api/delivery/businesses" && request.method === "GET") {
+        if(await rateLimited(env.DB,"delivery-business-search:"+ip,30,60))return respond({error:"Too many business searches. Please wait a moment."},429);
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
+        if(q.length<2)return respond({businesses:[]});
+        const term="%"+q.replace(/[!%_]/g,"!      if (path === "/api/delivery/geocode" && request.method === "GET") {")+"%";
+        const rows=await env.DB.prepare(
+          "SELECT p.id,p.business_name,p.address,p.town,p.district,p.latitude,p.longitude,"+
+          "(SELECT dp.id FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(p.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(p.town,'')) LIMIT 1) AS panchayat_id,"+
+          "(SELECT dp.panchayat_name FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(p.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(p.town,'')) LIMIT 1) AS panchayat_name "+
+          "FROM providers p JOIN categories c ON c.id=p.category_id "+
+          "WHERE p.status='active' AND c.parent_id IS NULL AND c.slug='shops-restaurants' "+
+          "AND p.address IS NOT NULL AND TRIM(p.address)<>'' AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL "+
+          "AND (p.business_name LIKE ? ESCAPE '!' OR p.address LIKE ? ESCAPE '!' OR COALESCE(p.town,'') LIKE ? ESCAPE '!') "+
+          "ORDER BY p.business_name LIMIT 8"
+        ).bind(term,term,term).all();
+        return respond({businesses:(rows.results||[]).map(p=>({
+          id:p.id,name:p.business_name,address:p.address,town:p.town,district:p.district,
+          lat:Number(p.latitude),lng:Number(p.longitude),panchayat_id:p.panchayat_id||null,
+          panchayat_name:p.panchayat_name||null,
+          address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", ")
+        }))});
       }
       if (path === "/api/delivery/geocode" && request.method === "GET") {
         if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
