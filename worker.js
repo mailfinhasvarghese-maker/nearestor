@@ -923,19 +923,6 @@ export default {
           return respond({error:String(error.message||"Address search is temporarily unavailable.")},Number(error.status)||503);
         }
       }
-      if (path === "/api/delivery/geocode" && request.method === "GET") {
-        if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
-        const q=String(url.searchParams.get("q")||"").trim().slice(0,160);
-        if(q.length<3)return respond({features:[]});
-        try {
-          const data=await geoapifyRequest(env,"/v1/geocode/autocomplete",{
-            text:q+" Kerala India",limit:"6",filter:"countrycode:in",format:"geojson"
-          });
-          return respond({features:(data.features||[]).map(f=>({label:f.properties?.formatted||f.properties?.name||"Selected place",lat:f.properties?.lat??f.geometry?.coordinates?.[1],lng:f.properties?.lon??f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
-        } catch (error) {
-          return respond({error:String(error.message||"Address search is temporarily unavailable.")},Number(error.status)||503);
-        }
-      }
       if (path === "/api/delivery/quotes" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
         if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in with your Nearestor customer account to check delivery prices."},401);
