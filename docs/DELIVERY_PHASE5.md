@@ -22,4 +22,3 @@
 - The customer OTP endpoint only returns the code to the authenticated account that created the delivery.
 - This PR does not deploy the Worker or change Cloudflare secrets/settings.
 - Review the Worker migration and run the existing project checks before merging. Do not deploy until the required `ADMIN_API_KEY` Worker secret is present.
-
