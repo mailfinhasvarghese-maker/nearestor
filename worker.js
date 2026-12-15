@@ -90,12 +90,38 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
 }
 
 async function orsApi(env, path, options = {}) {
-  if (!env.ORS_API_KEY) throw new Error("Delivery maps are not configured yet. Please try again later.");
-  const response = await fetch("https://api.heigit.org" + path, {
-    ...options, headers: { "Authorization": env.ORS_API_KEY, ...(options.headers || {}) }
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(String(data.error?.message || data.error || data.message || "The mapping service is temporarily unavailable.").slice(0,240));
+  if (!env.ORS_API_KEY) {
+    const error = new Error("Delivery map service is not configured. The site administrator must add the ORS_API_KEY secret to the Cloudflare Worker.");
+    error.status = 503;
+    throw error;
+  }
+  let response;
+  try {
+    response = await fetch("https://api.heigit.org" + path, {
+      ...options, headers: { "Authorization": env.ORS_API_KEY, ...(options.headers || {}) }
+    });
+  } catch (cause) {
+    console.error("HeiGIT network request failed", { service: path.startsWith("/pelias/") ? "geocoding" : "routing", message: String(cause?.message || cause).slice(0,160) });
+    const error = new Error("The address service could not be reached. Please try again or select the point on the map.");
+    error.status = 503;
+    throw error;
+  }
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+  if (!response.ok) {
+    const service = path.startsWith("/pelias/") ? "geocoding" : "road routing";
+    console.error("HeiGIT API returned an error", { service, status: response.status, response: raw.slice(0,300) });
+    let message = "The " + service + " service is temporarily unavailable. Please try again or select the point on the map.";
+    if (response.status === 401 || response.status === 403) {
+      message = "The mapping service rejected its API key. The site administrator must check the ORS_API_KEY secret in Cloudflare.";
+    } else if (response.status === 429) {
+      message = "The mapping service has reached its request limit. Please wait and try again.";
+    }
+    const error = new Error(message);
+    error.status = response.status === 429 ? 429 : response.status >= 500 ? 503 : response.status;
+    throw error;
+  }
   return data;
 }
 async function getDeliveryRoute(env, pickup, dropoff) {
@@ -835,8 +861,12 @@ export default {
         if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
         const q=String(url.searchParams.get("q")||"").trim().slice(0,160);
         if(q.length<3)return respond({features:[]});
-        const data=await orsApi(env,"/pelias/v1/autocomplete?text="+encodeURIComponent(q+" Kerala India")+"&size=6&boundary.country=IND");
-        return respond({features:(data.features||[]).map(f=>({label:f.properties?.label||f.properties?.name||"Selected place",lat:f.geometry?.coordinates?.[1],lng:f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
+        try {
+          const data=await orsApi(env,"/pelias/v1/autocomplete?text="+encodeURIComponent(q+" Kerala India")+"&size=6&boundary.country=IND");
+          return respond({features:(data.features||[]).map(f=>({label:f.properties?.label||f.properties?.name||"Selected place",lat:f.geometry?.coordinates?.[1],lng:f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
+        } catch (error) {
+          return respond({error:String(error.message||"Address search is temporarily unavailable.")},Number(error.status)||503);
+        }
       }
       if (path === "/api/delivery/quotes" && request.method === "POST") {
         if(await rateLimited(env.DB,"delivery-quotes:"+ip,12,60))return respond({error:"Too many quote requests. Please wait a moment."},429);
