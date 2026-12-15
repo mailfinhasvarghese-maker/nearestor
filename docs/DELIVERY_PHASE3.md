@@ -42,11 +42,11 @@ The table is created idempotently by the existing Worker schema bootstrap. Exist
 
 ## Required Cloudflare configuration
 
-Add a Worker **secret** named `GEOAPIFY_API_KEY` containing the API key copied from the HeiGIT account dashboard. Do not put the key in Pages variables, HTML, JavaScript, GitHub files or chat messages.
+Add a Worker **secret** named `GEOAPIFY_API_KEY` containing the API key copied from your Geoapify project dashboard. Do not put the key in Pages variables, HTML, JavaScript, GitHub files or chat messages.
 
 The Worker uses the Geoapify API base `https://api.geoapify.com` and these endpoints:
-- `/v1/geocode/autocomplete`
-- `/v1/routing`
+- `/v1/geocode/autocomplete` (filtered to India)
+- `/v1/routing` (driving mode, metric units)
 
 If the secret is absent, the booking page can load active Panchayats, but address search and route quotes return a configuration message.
 
