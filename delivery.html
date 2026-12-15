@@ -23,7 +23,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 </style>
 </head>
 <body>
-<header><div class="wrap top"><a class="brand" href="/">Nearestor · Delivery</a><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><a href="/my-deliveries.html">My deliveries</a><a href="/">Back to marketplace</a></div></div></header>
+<header><div class="wrap top"><a class="brand" href="/">Nearestor · Delivery</a><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><a href="/my-deliveries.html" id="myDeliveriesLink" class="hidden">My deliveries</a><a href="/">Back to marketplace</a></div></div></header>
 <main class="wrap">
 <section class="intro"><h1>Local pickup & delivery</h1><p>Choose pickup and drop-off points, check available Panchayat delivery partners and see the estimated price.</p></section>
 <section class="panel" id="deliveryAuthGate"><h2>Sign in to use Nearestor Delivery</h2><p class="hint">Create one Nearestor account or sign in to access delivery and all other Nearestor services.</p><a href="/?return_to=%2Fdelivery.html" class="btn primary" style="display:inline-block;text-decoration:none">Sign in or create account</a></section>
@@ -117,7 +117,7 @@ async function unlockDeliveryForAccount(){
   if(!response.ok||!data.account||!["customer","provider"].includes(data.account.role))throw Error("Please sign in with your Nearestor customer account.");
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
   $("accountStatus").textContent="Signed in as "+(data.account.display_name||data.account.email)+". Your delivery requests will be linked to this Nearestor account.";
-  $("signInLink").classList.add("hidden");
+  $("signInLink").classList.add("hidden");$("myDeliveriesLink").classList.remove("hidden");
   setTimeout(()=>map.invalidateSize(),100);
   loadAreas();
  }catch(error){localStorage.removeItem(tokenKey);$("deliveryAuthGate").classList.remove("hidden");$("deliveryAuthGate").querySelector("p").textContent="Your session has expired or is not valid. Sign in to continue.";}
