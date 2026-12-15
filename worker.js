@@ -892,7 +892,7 @@ export default {
         if(await rateLimited(env.DB,"delivery-business-search:"+ip,30,60))return respond({error:"Too many business searches. Please wait a moment."},429);
         const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
         if(q.length<2)return respond({businesses:[]});
-        const term="%"+q.replace(/[!%_]/g,"!const term="%"+q.replace(/[!%_]/g,"!      if (path === "/api/delivery/geocode" && request.method === "GET") {")+"%";")+"%";
+        const term="%"+q.replace(/[!%_]/g,"!$&")+"%";
         const rows=await env.DB.prepare(
           "SELECT p.id,p.business_name,p.address,p.town,p.district,p.latitude,p.longitude,"+
           "(SELECT dp.id FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(p.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(p.town,'')) LIMIT 1) AS panchayat_id,"+
