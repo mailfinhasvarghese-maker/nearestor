@@ -686,11 +686,11 @@ export default {
         for(const category of categories){
           const icon=String(category.icon||"");
           if(!icon.startsWith("data:image/")) continue;
-          const match=icon.match(/^data:(image\\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\\s]+)$/i);
+          const match=icon.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
           if(!match||!env.IMAGES||match[2].length>1500000){category.icon="grid";continue;}
           try{
             const contentType=match[1].toLowerCase();
-            const binary=atob(match[2].replace(/\\s/g,""));
+            const binary=atob(match[2].replace(/\s/g,""));
             const bytes=new Uint8Array(binary.length);
             for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
             await env.IMAGES.put("category-icons/"+category.id,bytes,{httpMetadata:{contentType}});
