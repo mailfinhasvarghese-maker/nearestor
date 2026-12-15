@@ -183,7 +183,10 @@ async function getAccount(request, db) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
-  return await db.prepare("SELECT a.id,a.email,a.display_name,a.language,CASE WHEN sa.is_main_admin=1 THEN 'admin' WHEN sa.account_id IS NOT NULL THEN 'staff' ELSE a.role END AS role,a.provider_id,sa.job_role_id,COALESCE(jr.name,CASE WHEN sa.is_main_admin=1 THEN 'Main Admin' END) AS job_title,COALESCE(jr.permissions_json,CASE WHEN sa.is_main_admin=1 THEN '[' || char(34) || '*' || char(34) || ']' ELSE '[]' END),COALESCE(sa.is_main_admin,0) AS is_main_admin FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id LEFT JOIN staff_access sa ON sa.account_id=a.id LEFT JOIN job_roles jr ON jr.id=sa.job_role_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(await hashText(token)).first();
+  const tokenHash = await hashText(token);
+  const account = await db.prepare("SELECT a.id,a.email,a.display_name,a.language,CASE WHEN sa.is_main_admin=1 THEN 'admin' WHEN sa.account_id IS NOT NULL THEN 'staff' ELSE a.role END AS role,a.provider_id,sa.job_role_id,COALESCE(jr.name,CASE WHEN sa.is_main_admin=1 THEN 'Main Admin' END) AS job_title,COALESCE(jr.permissions_json,CASE WHEN sa.is_main_admin=1 THEN '[' || char(34) || '*' || char(34) || ']' ELSE '[]' END),COALESCE(sa.is_main_admin,0) AS is_main_admin FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id LEFT JOIN staff_access sa ON sa.account_id=a.id LEFT JOIN job_roles jr ON jr.id=sa.job_role_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(tokenHash).first();
+  if (account) await db.prepare("UPDATE user_sessions SET expires_at=datetime('now','+30 days') WHERE token_hash=?").bind(tokenHash).run();
+  return account;
 }
 async function getDeliveryMembership(request, db) {
   const account = await getAccount(request, db);
@@ -195,7 +198,7 @@ async function getDeliveryMembership(request, db) {
 }
 async function issueSession(accountId, db) {
   const token = randomToken();
-  await db.prepare("INSERT INTO user_sessions (account_id,token_hash,expires_at) VALUES (?,?,datetime('now','+14 days'))").bind(accountId,await hashText(token)).run();
+  await db.prepare("INSERT INTO user_sessions (account_id,token_hash,expires_at) VALUES (?,?,datetime('now','+30 days'))").bind(accountId,await hashText(token)).run();
   if (Math.random() < 0.02) { try { await purgeExpired(db); } catch (e) {} }
   return token;
 }
@@ -881,7 +884,9 @@ export default {
         }
       }
       if (path === "/api/delivery/quotes" && request.method === "POST") {
-        if(await rateLimited(env.DB,"delivery-quotes:"+ip,12,60))return respond({error:"Too many quote requests. Please wait a moment."},429);
+        const account=await getAccount(request,env.DB);
+        if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in with your Nearestor customer account to check delivery prices."},401);
+        if(await rateLimited(env.DB,"delivery-quotes:"+account.id,12,60))return respond({error:"Too many quote requests. Please wait a moment."},429);
         try{return respond(await calculateDeliveryQuotes(env,await request.json()));}
         catch(error){return respond({error:String(error.message||"Could not calculate delivery quotes.")},400);}
       }
@@ -892,8 +897,11 @@ export default {
         if(await rateLimited(env.DB,"delivery-booking:"+account.id,5,3600))return respond({error:"Too many delivery requests. Please try again later."},429);
         const body=await request.json(), partnerId=Number.parseInt(body.partner_id,10);
         if(!Number.isInteger(partnerId)||partnerId<1)return respond({error:"Choose a delivery partner quote first."},400);
-        const fields={pickup_address:String(body.pickup_address||"").trim().slice(0,300),dropoff_address:String(body.dropoff_address||"").trim().slice(0,300),sender_name:String(body.sender_name||"").trim().slice(0,100),sender_phone:String(body.sender_phone||"").trim().slice(0,60),recipient_name:String(body.recipient_name||"").trim().slice(0,100),recipient_phone:String(body.recipient_phone||"").trim().slice(0,60)};
-        if(Object.values(fields).some(x=>!x))return respond({error:"Complete both addresses and sender/recipient contact details."},400);
+        const fields={pickup_base:String(body.pickup_address||"").trim().slice(0,300),dropoff_base:String(body.dropoff_address||"").trim().slice(0,300),pickup_building:String(body.pickup_building||"").trim().slice(0,160),pickup_floor:String(body.pickup_floor||"").trim().slice(0,40),pickup_unit:String(body.pickup_unit||"").trim().slice(0,40),pickup_locality:String(body.pickup_locality||"").trim().slice(0,120),pickup_landmark:String(body.pickup_landmark||"").trim().slice(0,160),dropoff_building:String(body.dropoff_building||"").trim().slice(0,160),dropoff_floor:String(body.dropoff_floor||"").trim().slice(0,40),dropoff_unit:String(body.dropoff_unit||"").trim().slice(0,40),dropoff_locality:String(body.dropoff_locality||"").trim().slice(0,120),dropoff_landmark:String(body.dropoff_landmark||"").trim().slice(0,160),sender_name:String(body.sender_name||"").trim().slice(0,100),sender_phone:String(body.sender_phone||"").trim().slice(0,60),recipient_name:String(body.recipient_name||"").trim().slice(0,100),recipient_phone:String(body.recipient_phone||"").trim().slice(0,60)};
+        if(!fields.pickup_base||!fields.dropoff_base||!fields.pickup_building||!fields.pickup_locality||!fields.dropoff_building||!fields.dropoff_locality||!fields.sender_name||!fields.sender_phone||!fields.recipient_name||!fields.recipient_phone)return respond({error:"Complete both map locations, building/apartment names, localities and sender/recipient contact details."},400);
+        const formatAddress=(base,building,floor,unit,locality,landmark)=>[base,building,floor,unit,locality,landmark].filter(Boolean).join(", ").slice(0,1000);
+        fields.pickup_address=formatAddress(fields.pickup_base,fields.pickup_building,fields.pickup_floor,fields.pickup_unit,fields.pickup_locality,fields.pickup_landmark);
+        fields.dropoff_address=formatAddress(fields.dropoff_base,fields.dropoff_building,fields.dropoff_floor,fields.dropoff_unit,fields.dropoff_locality,fields.dropoff_landmark);
         let quote;try{quote=await calculateDeliveryQuotes(env,body);}catch(error){return respond({error:String(error.message||"Could not validate the delivery quote.")},400);}
         const offer=quote.offers.find(x=>x.partner_id===partnerId);
         if(!offer)return respond({error:"That delivery partner is no longer available for these locations or parcel details. Please refresh the quotes."},409);
