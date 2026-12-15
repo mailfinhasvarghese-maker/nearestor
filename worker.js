@@ -77,6 +77,11 @@ async function runSchema(db) {
 await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_account_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, pickup_address TEXT NOT NULL, pickup_lat REAL NOT NULL, pickup_lng REAL NOT NULL, pickup_panchayat_id INTEGER NOT NULL, dropoff_address TEXT NOT NULL, dropoff_lat REAL NOT NULL, dropoff_lng REAL NOT NULL, dropoff_panchayat_id INTEGER NOT NULL, sender_name TEXT NOT NULL, sender_phone TEXT NOT NULL, recipient_name TEXT NOT NULL, recipient_phone TEXT NOT NULL, parcel_category TEXT NOT NULL, weight_kg REAL NOT NULL, fragile INTEGER NOT NULL DEFAULT 0, road_distance_km REAL NOT NULL, estimated_minutes INTEGER NOT NULL, quoted_fee_inr REAL NOT NULL, status TEXT NOT NULL DEFAULT 'requested', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(customer_account_id) REFERENCES user_accounts(id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(pickup_panchayat_id) REFERENCES delivery_panchayats(id), FOREIGN KEY(dropoff_panchayat_id) REFERENCES delivery_panchayats(id))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_requests_customer ON delivery_requests(customer_account_id,created_at)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_requests_partner ON delivery_requests(partner_id,status,created_at)").run();
+
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_request_assignments (request_id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL, delivery_person_account_id INTEGER NOT NULL, assigned_by_account_id INTEGER NOT NULL, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(request_id) REFERENCES delivery_requests(id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(delivery_person_account_id) REFERENCES user_accounts(id), FOREIGN KEY(assigned_by_account_id) REFERENCES user_accounts(id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_assignments_person ON delivery_request_assignments(delivery_person_account_id,assigned_at)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS delivery_request_events (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, actor_account_id INTEGER NOT NULL, event_type TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(request_id) REFERENCES delivery_requests(id), FOREIGN KEY(partner_id) REFERENCES delivery_partners(id), FOREIGN KEY(actor_account_id) REFERENCES user_accounts(id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_delivery_request_events_request ON delivery_request_events(request_id,created_at)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, slug TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT, icon TEXT DEFAULT 'grid', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
@@ -852,6 +857,45 @@ export default {
         const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(account.id,partnerId,fields.pickup_address,Number(body.pickup_lat),Number(body.pickup_lng),quote.pickup_panchayat_id,fields.dropoff_address,Number(body.dropoff_lat),Number(body.dropoff_lng),quote.dropoff_panchayat_id,fields.sender_name,fields.sender_phone,fields.recipient_name,fields.recipient_phone,quote.category,quote.weight_kg,quote.fragile?1:0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr).run();
         return respond({ok:true,request_id:result.meta.last_row_id,partner:offer,status:"requested",message:"Your delivery request has been sent. The delivery partner will review it."},201);
+      }
+
+
+      if (path === "/api/delivery/requests" && request.method === "GET") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager","dispatcher"].includes(access.membership.role))return respond({error:"Delivery request operations are not available to this account."},403);
+        const [requests,people]=await Promise.all([
+          env.DB.prepare("SELECT r.id,r.customer_account_id,r.pickup_address,r.pickup_lat,r.pickup_lng,r.pickup_panchayat_id,r.dropoff_address,r.dropoff_lat,r.dropoff_lng,r.dropoff_panchayat_id,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,COALESCE(a.display_name,'Customer') AS customer_name,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,COALESCE(dp.phone,'') AS delivery_person_phone FROM delivery_requests r LEFT JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id LEFT JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN user_accounts a ON a.id=r.customer_account_id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_profiles dp ON dp.partner_id=ass.partner_id AND dp.account_id=ass.delivery_person_account_id WHERE r.partner_id=? ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'accepted' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,r.created_at DESC LIMIT 100").bind(access.membership.partner_id).all(),
+          env.DB.prepare("SELECT u.account_id,a.display_name,dp.phone FROM delivery_partner_users u JOIN user_accounts a ON a.id=u.account_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.partner_id=? AND u.role='delivery_person' AND u.status='active' AND dp.active=1 ORDER BY a.display_name").bind(access.membership.partner_id).all()
+        ]);
+        return respond({partner:{id:access.membership.partner_id,company_name:access.membership.company_name,role:access.membership.role},requests:requests.results||[],delivery_people:people.results||[]});
+      }
+      if (path === "/api/delivery/requests/action" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager","dispatcher"].includes(access.membership.role))return respond({error:"You do not have permission to manage delivery requests."},403);
+        const body=await request.json(),requestId=Number.parseInt(body.request_id,10),action=String(body.action||"").toLowerCase(),partnerId=access.membership.partner_id;
+        if(!Number.isInteger(requestId)||requestId<1||!["accept","reject","assign"].includes(action))return respond({error:"Choose a valid request and action."},400);
+        const requestRow=await env.DB.prepare("SELECT id,status FROM delivery_requests WHERE id=? AND partner_id=?").bind(requestId,partnerId).first();
+        if(!requestRow)return respond({error:"Delivery request not found for this partner."},404);
+        if(action==="accept"||action==="reject"){
+          if(requestRow.status!=="requested")return respond({error:"This request has already been processed."},409);
+          const reason=String(body.reason||"").trim().slice(0,500);
+          if(action==="reject"&&!reason)return respond({error:"Enter a reason for rejecting this request."},400);
+          const next=action==="accept"?"accepted":"rejected";
+          const result=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(next,requestId,partnerId).run();
+          if(!result.meta.changes)return respond({error:"The request was updated by another team member. Refresh the inbox."},409);
+          await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,partnerId,access.account.id,next,reason).run();
+          return respond({ok:true,status:next,message:action==="accept"?"Delivery request accepted.":"Delivery request rejected."});
+        }
+        if(requestRow.status!=="accepted")return respond({error:"Accept the delivery request before assigning a delivery person."},409);
+        const personId=Number.parseInt(body.delivery_person_account_id,10);
+        if(!Number.isInteger(personId)||personId<1)return respond({error:"Choose an active delivery person."},400);
+        const person=await env.DB.prepare("SELECT u.account_id FROM delivery_partner_users u JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.partner_id=? AND u.account_id=? AND u.role='delivery_person' AND u.status='active' AND dp.active=1").bind(partnerId,personId).first();
+        if(!person)return respond({error:"That delivery person is not active in your company."},404);
+        await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) VALUES (?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET delivery_person_account_id=excluded.delivery_person_account_id,assigned_by_account_id=excluded.assigned_by_account_id,assigned_at=CURRENT_TIMESTAMP").bind(requestId,partnerId,personId,access.account.id).run();
+        await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assigned',?)").bind(requestId,partnerId,access.account.id,String(personId)).run();
+        return respond({ok:true,message:"Delivery person assigned."});
       }
 
       if (path === "/api/delivery/me" && request.method === "GET") {
