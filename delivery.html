@@ -118,6 +118,7 @@ async function unlockDeliveryForAccount(){
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
   $("accountStatus").textContent="Signed in as "+(data.account.display_name||data.account.email)+". Your delivery requests will be linked to this Nearestor account.";
   $("signInLink").classList.add("hidden");
+  setTimeout(()=>map.invalidateSize(),100);
   loadAreas();
  }catch(error){localStorage.removeItem(tokenKey);$("deliveryAuthGate").classList.remove("hidden");$("deliveryAuthGate").querySelector("p").textContent="Your session has expired or is not valid. Sign in to continue.";}
 }
