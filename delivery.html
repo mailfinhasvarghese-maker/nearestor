@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173C69">
+<title>Local Pickup & Delivery | Nearestor</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--navy:#173C69;--teal:#20B486;--ink:#172B3A;--muted:#64748B;--line:#E1EAE6;--paper:#F7FAF9;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:#fff;border-bottom:1px solid var(--line)}.wrap{width:min(1100px,calc(100% - 30px));margin:auto}.top{min-height:68px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-size:20px;font-weight:850;color:var(--navy);text-decoration:none}.top a:last-child{color:var(--navy);font-weight:700;text-decoration:none}
+main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line-height:1.2;margin:0 0 7px}.intro p{margin:0;color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}.panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:17px;margin-bottom:14px}.panel h2{font-size:17px;margin:0 0 4px}.hint{color:var(--muted);font-size:12px;margin:0 0 14px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0;position:relative}.field label{font-size:12px;font-weight:750;color:#536273}.field input,.field select{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit;min-height:43px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.full{grid-column:1/-1}
+.address-list{display:none;position:absolute;z-index:1000;top:100%;left:0;right:0;background:white;border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 25px #183d2a18;max-height:220px;overflow:auto}.address-list button{display:block;width:100%;padding:10px;text-align:left;background:white;border:0;border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink)}.address-list button:hover{background:#eef8f4}
+#deliveryMap{height:360px;border:1px solid var(--line);border-radius:12px;z-index:1;background:#eef3f1}.map-controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.btn{border:0;border-radius:9px;padding:11px 15px;font-weight:750;cursor:pointer}.primary{background:var(--navy);color:white}.soft{background:#e8f6f1;color:var(--navy)}.outline{background:white;border:1px solid var(--line);color:var(--navy)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.check{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}.check input{width:17px;height:17px;accent-color:var(--teal)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.notice{padding:11px 13px;border-radius:9px;background:#edf7f3;color:#315b4e;font-size:13px;margin:12px 0}.notice.error{background:#fff0f0;color:#9a2c2c}
+.quote{border:1px solid var(--line);border-radius:11px;padding:13px;margin-top:10px}.quote.selected{border:2px solid var(--teal);background:#f6fcf9}.quote-head{display:flex;justify-content:space-between;gap:10px}.quote strong{font-size:14px}.price{font-size:19px;font-weight:850;color:var(--navy);white-space:nowrap}.quote small{color:var(--muted)}.quote button{margin-top:10px}
+#quotes{display:none}.muted{color:var(--muted)}.empty{font-size:13px;color:var(--muted);padding:14px 0}.hidden{display:none!important}
+@media(max-width:820px){.layout{grid-template-columns:1fr}.intro h1{font-size:24px}#deliveryMap{height:320px}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.full{grid-column:auto}.panel{padding:13px}.top{min-height:60px}}
+</style>
+</head>
+<body>
+<header><div class="wrap top"><a class="brand" href="/">Nearestor · Delivery</a><a href="/">Back to marketplace</a></div></header>
+<main class="wrap">
+<section class="intro"><h1>Local pickup & delivery</h1><p>Choose pickup and drop-off points, check available Panchayat delivery partners and see the estimated price.</p></section>
+<div class="layout">
+<div>
+<section class="panel">
+<h2>1. Pickup and destination</h2>
+<p class="hint">Search for an address or choose a point directly on the map. Select which location you are placing on the map first.</p>
+<div class="grid">
+<div class="field full"><label for="pickupAddress">Pickup address</label><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div>
+<div class="field"><label for="pickupPanchayat">Pickup Panchayat</label><select id="pickupPanchayat"><option value="">Loading Panchayats…</option></select></div>
+<div class="field full"><label for="dropoffAddress">Destination address</label><input id="dropoffAddress" autocomplete="off" placeholder="Search destination location"><div class="address-list" id="dropoffSuggestions"></div></div>
+<div class="field"><label for="dropoffPanchayat">Destination Panchayat</label><select id="dropoffPanchayat"><option value="">Loading Panchayats…</option></select></div>
+</div>
+<div class="map-controls"><button type="button" class="btn soft" id="setPickup">Place pickup pin</button><button type="button" class="btn outline" id="setDropoff">Place destination pin</button><span class="muted" id="mapMode">Choose a location to place on the map.</span></div>
+<div id="deliveryMap" aria-label="Map for selecting pickup and destination"></div>
+<div class="notice">Map distance is calculated using road routing. The map pin and selected Panchayat must match the actual address.</div>
+</section>
+<section class="panel">
+<h2>2. Parcel details</h2><p class="hint">Enter the parcel's approximate packed weight. The selected partner may verify it at pickup.</p>
+<div class="grid">
+<div class="field"><label for="category">Parcel category</label><select id="category"><option value="">Choose category</option><option>Documents</option><option>Food</option><option>Clothing</option><option>Electronics</option><option>Household items</option><option>Personal items</option><option>Other</option></select></div>
+<div class="field"><label for="weight">Weight (kg)</label><input id="weight" type="number" min="0.1" max="100" step="0.1" value="1"></div>
+</div>
+<label class="check"><input type="checkbox" id="fragile"> This parcel is fragile</label>
+</section>
+<section class="panel">
+<h2>3. Sender and recipient</h2><p class="hint">Provide contact details for pickup and delivery coordination.</p>
+<div class="grid">
+<div class="field"><label for="senderName">Sender name</label><input id="senderName" maxlength="100" autocomplete="name"></div>
+<div class="field"><label for="senderPhone">Sender mobile</label><input id="senderPhone" type="tel" maxlength="60" autocomplete="tel"></div>
+<div class="field"><label for="recipientName">Recipient name</label><input id="recipientName" maxlength="100"></div>
+<div class="field"><label for="recipientPhone">Recipient mobile</label><input id="recipientPhone" type="tel" maxlength="60"></div>
+</div>
+<div class="actions"><button class="btn primary" id="getQuotes">Find delivery partners and prices</button></div>
+<div class="notice hidden" id="formStatus" role="status"></div>
+</section>
+</div>
+<aside>
+<section class="panel" id="quotes">
+<h2>Available delivery partners</h2><p class="hint" id="routeSummary"></p>
+<div id="quoteList"></div>
+<div class="actions"><button class="btn primary" id="confirmBooking" disabled>Send delivery request</button></div>
+<p class="hint">The selected partner must review and accept the request. No booking is confirmed until the partner accepts it.</p>
+</section>
+<section class="panel" id="accountPanel">
+<h2>Nearestor account</h2><p class="hint" id="accountStatus">Sign in to submit a delivery request.</p><a href="/#account" class="btn outline" id="signInLink" style="display:inline-block;text-decoration:none">Go to sign in</a>
+</section>
+</aside>
+</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const API="https://api.nearestor.com",tokenKey="nattukaar_token",token=localStorage.getItem(tokenKey)||"", $=id=>document.getElementById(id);
+const state={pickup:null,dropoff:null,active:"pickup",panchayats:[],offers:[],selected:null,route:null};
+const map=L.map("deliveryMap").setView([10.35,76.25],8);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
+const markers=L.layerGroup().addTo(map);let routeLine=null,searchTimers={pickup:null,dropoff:null},searchControllers={pickup:null,dropoff:null};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function showStatus(message,error=false){const el=$("formStatus");el.textContent=message;el.classList.remove("hidden","error");if(error)el.classList.add("error");}
+function api(path,options={}){return fetch(API+path,{...options,headers:{...(options.headers||{}),...(token?{Authorization:"Bearer "+token}:{})}}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed.");return d;});}
+function setActive(which){state.active=which;$("mapMode").textContent="Tap the map to set the "+(which==="pickup"?"pickup":"destination")+" pin.";$("setPickup").classList.toggle("primary",which==="pickup");$("setPickup").classList.toggle("soft",which!=="pickup");$("setDropoff").classList.toggle("primary",which==="dropoff");$("setDropoff").classList.toggle("outline",which!=="dropoff");}
+function renderMarkers(){markers.clearLayers();if(state.pickup)L.marker([state.pickup.lat,state.pickup.lng]).addTo(markers).bindPopup("Pickup");if(state.dropoff)L.marker([state.dropoff.lat,state.dropoff.lng]).addTo(markers).bindPopup("Destination");}
+function chooseLocation(which,place){const point={lat:Number(place.lat),lng:Number(place.lng),label:place.label||"Map pin"};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return;state[which]=point;$(which==="pickup"?"pickupAddress":"dropoffAddress").value=point.label;$(which==="pickup"?"pickupSuggestions":"dropoffSuggestions").style.display="none";renderMarkers();if(state.pickup&&state.dropoff)map.fitBounds(L.latLngBounds([[state.pickup.lat,state.pickup.lng],[state.dropoff.lat,state.dropoff.lng]]).pad(.25));else map.setView([point.lat,point.lng],14);state.offers=[];state.selected=null;$("quotes").style.display="none";}
+map.on("click",e=>{chooseLocation(state.active,{lat:e.latlng.lat,lng:e.latlng.lng,label:"Map pin selected"});});
+["pickup","dropoff"].forEach(which=>{
+ const input=$(which==="pickup"?"pickupAddress":"dropoffAddress"),box=$(which==="pickup"?"pickupSuggestions":"dropoffSuggestions");
+ input.addEventListener("input",()=>{state[which]=null;clearTimeout(searchTimers[which]);if(searchControllers[which])searchControllers[which].abort();const q=input.value.trim();if(q.length<3){box.style.display="none";return;}searchTimers[which]=setTimeout(async()=>{searchControllers[which]=new AbortController();try{const d=await api("/api/delivery/geocode?q="+encodeURIComponent(q),{signal:searchControllers[which].signal});box.innerHTML="";(d.features||[]).forEach(p=>{const b=document.createElement("button");b.type="button";b.textContent=p.label;b.addEventListener("click",()=>chooseLocation(which,p));box.appendChild(b);});if(!box.children.length){const b=document.createElement("button");b.textContent="No matching address. Select the point on the map.";box.appendChild(b);}box.style.display="block";}catch(e){if(e.name!=="AbortError")box.style.display="none";}},450);});
+});
+$("setPickup").addEventListener("click",()=>setActive("pickup"));$("setDropoff").addEventListener("click",()=>setActive("dropoff"));setActive("pickup");
+async function loadAreas(){try{const d=await api("/api/delivery/areas");state.panchayats=d.panchayats||[];for(const id of ["pickupPanchayat","dropoffPanchayat"]){const s=$(id);s.innerHTML='<option value="">Choose Panchayat</option>'+state.panchayats.map(p=>'<option value="'+p.id+'">'+esc(p.panchayat_name)+" — "+esc(p.district)+"</option>").join("");}if(!state.panchayats.length)showStatus("Delivery areas have not been activated yet. Please check back later.",true);}catch(e){showStatus(e.message,true);}}
+function payload(){return {pickup_lat:state.pickup?.lat,pickup_lng:state.pickup?.lng,dropoff_lat:state.dropoff?.lat,dropoff_lng:state.dropoff?.lng,pickup_address:$("pickupAddress").value.trim(),dropoff_address:$("dropoffAddress").value.trim(),pickup_panchayat_id:Number($("pickupPanchayat").value),dropoff_panchayat_id:Number($("dropoffPanchayat").value),category:$("category").value,weight_kg:Number($("weight").value),fragile:$("fragile").checked,sender_name:$("senderName").value.trim(),sender_phone:$("senderPhone").value.trim(),recipient_name:$("recipientName").value.trim(),recipient_phone:$("recipientPhone").value.trim()};}
+$("getQuotes").addEventListener("click",async()=>{const b=payload();if(!state.pickup||!state.dropoff||!b.pickup_panchayat_id||!b.dropoff_panchayat_id||!b.category||!b.weight_kg){showStatus("Select both map locations and Panchayats, then complete the parcel details.",true);return;}const btn=$("getQuotes");btn.disabled=true;btn.textContent="Calculating road distance…";try{const d=await api("/api/delivery/quotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});state.offers=d.offers||[];state.route=d.route;state.selected=null;$("routeSummary").textContent=d.route.distance_km.toFixed(1)+" km road distance · about "+Math.round(d.route.duration_minutes)+" min";if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(d.route.route,{color:"#20B486",weight:5,opacity:.85}).addTo(map);if(d.route.route.length)map.fitBounds(routeLine.getBounds().pad(.2));$("quoteList").innerHTML=state.offers.map((o,i)=>'<article class="quote" data-partner="'+o.partner_id+'"><div class="quote-head"><div><strong>'+esc(o.company_name)+'</strong><br><small>'+o.distance_km.toFixed(1)+' km · approx. '+o.duration_minutes+' min</small></div><div class="price">₹'+Number(o.price_inr).toFixed(0)+'</div></div><button type="button" class="btn outline" data-select="'+o.partner_id+'">Choose this partner</button></article>').join("")||'<div class="empty">No delivery partner currently covers both selected Panchayats with these parcel requirements and operating hours.</div>';$("quotes").style.display="block";$("confirmBooking").disabled=true;showStatus(state.offers.length?"Choose a partner to continue.":"No eligible delivery partners found.",!state.offers.length);}catch(e){showStatus(e.message,true);}finally{btn.disabled=false;btn.textContent="Find delivery partners and prices";}});
+$("quoteList").addEventListener("click",e=>{const b=e.target.closest("[data-select]");if(!b)return;state.selected=Number(b.dataset.select);document.querySelectorAll(".quote").forEach(x=>x.classList.toggle("selected",Number(x.dataset.partner)===state.selected));$("confirmBooking").disabled=false;});
+$("confirmBooking").addEventListener("click",async()=>{if(!token){showStatus("Sign in to Nearestor before sending the delivery request.",true);return;}if(!state.selected)return;const btn=$("confirmBooking");btn.disabled=true;btn.textContent="Submitting…";try{const d=await api("/api/delivery/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload(),partner_id:state.selected})});showStatus("Delivery request #"+d.request_id+" submitted to "+d.partner.company_name+". The partner must accept it before the delivery is confirmed.");btn.textContent="Request submitted";$("accountStatus").textContent="Request submitted successfully.";}catch(e){showStatus(e.message,true);btn.disabled=false;btn.textContent="Send delivery request";}});
+if(token){$("accountStatus").textContent="You are signed in. Your delivery request will be linked to this account.";$("signInLink").classList.add("hidden");}
+loadAreas();
+</script>
+</body>
+</html>
