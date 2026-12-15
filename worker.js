@@ -892,7 +892,7 @@ export default {
         if(await rateLimited(env.DB,"delivery-business-search:"+ip,30,60))return respond({error:"Too many business searches. Please wait a moment."},429);
         const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
         if(q.length<2)return respond({businesses:[]});
-        const term="%"+q.replace(/[!%_]/g,"!      if (path === "/api/delivery/geocode" && request.method === "GET") {")+"%";
+        const term="%"+q.replace(/[!%_]/g,"!const term="%"+q.replace(/[!%_]/g,"!      if (path === "/api/delivery/geocode" && request.method === "GET") {")+"%";")+"%";
         const rows=await env.DB.prepare(
           "SELECT p.id,p.business_name,p.address,p.town,p.district,p.latitude,p.longitude,"+
           "(SELECT dp.id FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(p.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(p.town,'')) LIMIT 1) AS panchayat_id,"+
@@ -909,6 +909,19 @@ export default {
           panchayat_name:p.panchayat_name||null,
           address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", ")
         }))});
+      }
+      if (path === "/api/delivery/geocode" && request.method === "GET") {
+        if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,160);
+        if(q.length<3)return respond({features:[]});
+        try {
+          const data=await geoapifyRequest(env,"/v1/geocode/autocomplete",{
+            text:q+" Kerala India",limit:"6",filter:"countrycode:in",format:"geojson"
+          });
+          return respond({features:(data.features||[]).map(f=>({label:f.properties?.formatted||f.properties?.name||"Selected place",lat:f.properties?.lat??f.geometry?.coordinates?.[1],lng:f.properties?.lon??f.geometry?.coordinates?.[0]})).filter(f=>Number.isFinite(Number(f.lat))&&Number.isFinite(Number(f.lng)))});
+        } catch (error) {
+          return respond({error:String(error.message||"Address search is temporarily unavailable.")},Number(error.status)||503);
+        }
       }
       if (path === "/api/delivery/geocode" && request.method === "GET") {
         if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
