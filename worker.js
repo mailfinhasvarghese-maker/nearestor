@@ -87,10 +87,25 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
+  // Ensure the five public marketplace categories exist on older production databases.
+  // INSERT OR IGNORE preserves existing category IDs and provider relationships.
+  const mainCategorySeeds=[
+    ["Transport","ഗതാഗതം","परिवहन","transport","Local transport and vehicle services.",1],
+    ["Labours & Skilled workers","തൊഴിലാളികളും വിദഗ്ധ തൊഴിലാളികളും","मजदूर और कुशल कामगार","labours-skilled-workers","Find local labourers and skilled workers.",2],
+    ["Home Services","ഗൃഹ സേവനങ്ങൾ","घरेलू सेवाएँ","home-services","Home maintenance, repair and household services.",3],
+    ["Events & Entertainment","ഇവന്റുകളും വിനോദവും","कार्यक्रम और मनोरंजन","events-entertainment","Local event, entertainment and celebration services.",4]
+  ];
+  for(const [name,nameMl,nameHi,slug,description,sort] of mainCategorySeeds){
+    await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,NULL)")
+      .bind(name,nameMl,nameHi,slug,description,sort).run();
+    const existing=await db.prepare("SELECT id FROM categories WHERE slug=? OR LOWER(name)=LOWER(?) LIMIT 1").bind(slug,name).first();
+    if(existing) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=? WHERE id=?").bind(sort,existing.id).run();
+  }
   // Add a dedicated marketplace category for registered local shops and food businesses.
   await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,?,?,?,NULL)")
     .bind("Shops & Restaurants","കടകളും റെസ്റ്റോറന്റുകളും","दुकानें और रेस्टोरेंट","shops-restaurants","Discover local shops, grocery stores, restaurants, cafés and bakeries.","grid",1,5).run();
-  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' LIMIT 1").first();
+  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' OR LOWER(name)=LOWER('Shops & Restaurants') LIMIT 1").first();
+  if(commerceCategory) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=5 WHERE id=?").bind(commerceCategory.id).run();
   if(commerceCategory){
     const commerceChildren=[
       ["Grocery Stores","പലചരക്ക് കടകൾ","किराना स्टोर","grocery-stores",1],
@@ -659,9 +674,37 @@ export default {
         }});
       }
 
+      if (path.startsWith("/api/category-icons/") && request.method === "GET") {
+        const iconId=Number.parseInt(path.slice("/api/category-icons/".length),10);
+        if(!Number.isInteger(iconId)||iconId<1||!env.IMAGES) return new Response("Image not found.",{status:404,headers:{"Cache-Control":"public, max-age=300"}});
+        const object=await env.IMAGES.get("category-icons/"+iconId);
+        if(!object) return new Response("Image not found.",{status:404,headers:{"Cache-Control":"public, max-age=300"}});
+        return new Response(object.body,{status:200,headers:{"Content-Type":object.httpMetadata?.contentType||"image/png","Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"}});
+      }
+
       if (path === "/api/categories" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT id,name,name_ml,name_hi,slug,description,icon,sort_order,parent_id FROM categories WHERE active=1 ORDER BY COALESCE(parent_id,id),parent_id,sort_order,name").all();
-        return respond({categories:result.results||[]});
+        const categories=result.results||[];
+        // Move legacy inline Base64 icons into R2 once, then expose only a short URL.
+        for(const category of categories){
+          const icon=String(category.icon||"");
+          if(!icon.startsWith("data:image/")) continue;
+          const match=icon.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+          if(!match||!env.IMAGES||match[2].length>1500000){category.icon="grid";continue;}
+          try{
+            const contentType=match[1].toLowerCase();
+            const binary=atob(match[2].replace(/\s/g,""));
+            const bytes=new Uint8Array(binary.length);
+            for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+            await env.IMAGES.put("category-icons/"+category.id,bytes,{httpMetadata:{contentType}});
+            category.icon="/api/category-icons/"+category.id;
+            await env.DB.prepare("UPDATE categories SET icon=? WHERE id=?").bind(category.icon,category.id).run();
+          }catch(error){
+            console.error("Category icon migration failed for category "+category.id,error);
+            category.icon="grid";
+          }
+        }
+        return respond({categories});
       }
       if (path === "/api/admin/bootstrap" && request.method === "POST") {
         if (!env.ADMIN_API_KEY || request.headers.get("Authorization") !== "Bearer "+env.ADMIN_API_KEY) return respond({error:"Unauthorized."},401);
