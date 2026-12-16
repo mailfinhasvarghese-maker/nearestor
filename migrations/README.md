@@ -8,6 +8,12 @@ Worker request handling.
 
 - `0001_baseline_marker.sql` is an intentional no-op. It establishes the
   migration-history boundary without changing any existing tables or records.
+- `0002_baseline_production_schema.sql` is the production schema exported
+  schema-only on 2026-12-16 and written with `IF NOT EXISTS`, so it is a no-op on
+  production. Apply it to a **fresh non-production** database before its first
+  request so the database matches production (the Worker's bootstrap omits some
+  production constraints). See `docs/SCHEMA_REVIEW.md` for the comparison, a bug
+  this exposed, and the proposed legacy-table cleanup.
 - The Worker still contains the legacy `ensureSchema()` / `runSchema()`
   compatibility bootstrap. It is **not removed by this scaffolding change**.
   Removing it before a complete schema snapshot and a tested migration plan
