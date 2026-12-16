@@ -1861,7 +1861,7 @@ function render() {
           <span>📍 <b>${esc(p.location)}</b></span>
           ${Number.isFinite(p.distanceKm)?'<span>↗ <b>'+p.distanceKm.toFixed(1)+' km away</b></span>':''}
           <span>🧰 <b>${p.years} yrs</b></span>
-          <span>★ <b>${p.rating}</b> (${p.reviews})</span>
+          <span>★ <b>${esc(p.rating)}</b> (${p.reviews})</span>
         </div>
         <div class="bottom">
           <span class="price"><b>${esc(p.price)}</b>Contact provider</span>
