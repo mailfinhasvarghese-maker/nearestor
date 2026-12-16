@@ -15,6 +15,22 @@ async function hashText(value) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
   return tokenText(new Uint8Array(digest));
 }
+// Constant-time check of the admin API key. Both sides are hashed first so the
+// compared values always have equal length and the timing reveals nothing.
+async function isAdminKey(request, env) {
+  if (!env.ADMIN_API_KEY) return false;
+  const [given, expected] = await Promise.all([
+    hashText(request.headers.get("Authorization") || ""),
+    hashText("Bearer " + env.ADMIN_API_KEY)
+  ]);
+  return crypto.subtle.timingSafeEqual(encoder.encode(given), encoder.encode(expected));
+}
+// Secret used to hash/encrypt delivery OTPs. Prefer a dedicated DELIVERY_OTP_SECRET
+// so rotating ADMIN_API_KEY does not invalidate in-flight OTPs; fall back to the
+// admin key so existing deployments keep working until the new secret is set.
+function otpSecret(env) {
+  return String(env.DELIVERY_OTP_SECRET || env.ADMIN_API_KEY || "");
+}
 async function derivePassword(password, salt) {
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({name:"PBKDF2",salt:encoder.encode(salt),iterations:100000,hash:"SHA-256"},key,256);
@@ -185,7 +201,7 @@ async function getAccount(request, db) {
   if (!token) return null;
   const tokenHash = await hashText(token);
   const account = await db.prepare("SELECT a.id,a.email,a.display_name,a.language,CASE WHEN sa.is_main_admin=1 THEN 'admin' WHEN sa.account_id IS NOT NULL THEN 'staff' ELSE a.role END AS role,a.provider_id,sa.job_role_id,COALESCE(jr.name,CASE WHEN sa.is_main_admin=1 THEN 'Main Admin' END) AS job_title,COALESCE(jr.permissions_json,CASE WHEN sa.is_main_admin=1 THEN '[' || char(34) || '*' || char(34) || ']' ELSE '[]' END),COALESCE(sa.is_main_admin,0) AS is_main_admin FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id LEFT JOIN staff_access sa ON sa.account_id=a.id LEFT JOIN job_roles jr ON jr.id=sa.job_role_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(tokenHash).first();
-  if (account) await db.prepare("UPDATE user_sessions SET expires_at=datetime('now','+30 days') WHERE token_hash=?").bind(tokenHash).run();
+  if (account) await db.prepare("UPDATE user_sessions SET expires_at=datetime('now','+30 days') WHERE token_hash=? AND expires_at<datetime('now','+29 days')").bind(tokenHash).run();
   return account;
 }
 async function getDeliveryMembership(request, db) {
@@ -258,6 +274,16 @@ async function socialSignIn(provider, idToken, db, env) {
     const existing=await db.prepare("SELECT id FROM user_accounts WHERE email=?").bind(identity.email).first();
     if(existing){
       accountId=existing.id; // Provider-verified email is required before linking.
+      // Email/password sign-up never verifies the address, so someone else may have registered
+      // this email first. If the account has no linked sign-in provider yet, the provider-verified
+      // owner is claiming it now: retire the old password and sessions so a pre-registered
+      // attacker loses access. The owner keeps access through the linked provider.
+      const alreadyLinked=await db.prepare("SELECT 1 AS linked FROM auth_identities WHERE account_id=? LIMIT 1").bind(accountId).first();
+      if(!alreadyLinked){
+        const resetSalt=randomToken(), resetDigest=await derivePassword(randomToken(),resetSalt);
+        await db.prepare("UPDATE user_accounts SET password_salt=?,password_hash=? WHERE id=?").bind(resetSalt,resetDigest,accountId).run();
+        await db.prepare("DELETE FROM user_sessions WHERE account_id=?").bind(accountId).run();
+      }
     } else {
       const salt=randomToken(), digest=await derivePassword(randomToken(),salt);
       const name=identity.name || identity.email.split("@")[0].slice(0,100) || "Nearestor user";
@@ -325,7 +351,7 @@ export default {
         if (!env.ADMIN_API_KEY) {
           return respond({ error: "Admin authentication is not configured." }, 503);
         }
-        if (request.headers.get("Authorization") !== `Bearer ${env.ADMIN_API_KEY}`) {
+        if (!(await isAdminKey(request, env))) {
           return respond({ error: "Unauthorized." }, 401);
         }
         const tables = ["providers", "categories", "booking_requests", "customer_reviews", "user_accounts", "user_sessions"];
@@ -674,7 +700,7 @@ export default {
         return respond({categories});
       }
       if (path === "/api/admin/bootstrap" && request.method === "POST") {
-        if (!env.ADMIN_API_KEY || request.headers.get("Authorization") !== "Bearer "+env.ADMIN_API_KEY) return respond({error:"Unauthorized."},401);
+        if (!(await isAdminKey(request, env))) return respond({error:"Unauthorized."},401);
         if (await env.DB.prepare("SELECT account_id FROM staff_access WHERE is_main_admin=1 LIMIT 1").first()) return respond({error:"Main admin already exists."},409);
         const body=await request.json();
         const email=String(body.email||"").trim().toLowerCase(), displayName=String(body.display_name||"").trim().slice(0,100), password=String(body.password||"");
@@ -1027,7 +1053,7 @@ export default {
           if(!record)return respond({error:"The delivery confirmation code is unavailable."},409);
           if(new Date(record.expires_at.replace(" ","T")+"Z").getTime()<=Date.now())return respond({error:"This OTP has expired. Contact Nearestor support."},410);
           if(Number(record.attempts)>=5)return respond({error:"Too many incorrect attempts. Confirmation is locked."},429);
-          const digest=await hashText(String(env.ADMIN_API_KEY||"")+":"+record.otp_salt+":"+otp);
+          const digest=await hashText(otpSecret(env)+":"+record.otp_salt+":"+otp);
           if(digest!==record.otp_hash){
             await env.DB.prepare("UPDATE delivery_delivery_otps SET attempts=attempts+1 WHERE request_id=? AND attempts<5").bind(requestId).run();
             return respond({error:"Incorrect OTP. Check with the recipient and try again."},400);
@@ -1035,8 +1061,8 @@ export default {
         }
         if(action==="out_for_delivery"){
           const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
-          const salt=randomToken(),digest=await hashText(String(env.ADMIN_API_KEY||"")+":"+salt+":"+code);
-          const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(String(env.ADMIN_API_KEY||"")+"|nearestor-delivery-otp"));
+          const salt=randomToken(),digest=await hashText(otpSecret(env)+":"+salt+":"+code);
+          const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(otpSecret(env)+"|nearestor-delivery-otp"));
           const aesKey=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["encrypt"]);
           const iv=crypto.getRandomValues(new Uint8Array(12));
           const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,encoder.encode(code));
@@ -1064,7 +1090,7 @@ export default {
           if(r.status==="out_for_delivery"&&r.otp_hash&&r.otp_cipher&&r.expires_at&&new Date(r.expires_at.replace(" ","T")+"Z").getTime()>Date.now()&&Number(r.attempts)<5){
             try{
               const parts=String(r.otp_cipher).split(".");
-              const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(String(env.ADMIN_API_KEY||"")+"|nearestor-delivery-otp"));
+              const keyBytes=await crypto.subtle.digest("SHA-256",encoder.encode(otpSecret(env)+"|nearestor-delivery-otp"));
               const aesKey=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["decrypt"]);
               otp=new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(parts[0])},aesKey,decode(parts[1])));
             }catch(_){otp=null;}
@@ -1392,7 +1418,7 @@ export default {
         if (!env.ADMIN_API_KEY) {
           return respond({ error: "Admin authentication is not configured." }, 503);
         }
-        if (request.headers.get("Authorization") !== `Bearer ${env.ADMIN_API_KEY}`) {
+        if (!(await isAdminKey(request, env))) {
           return respond({ error: "Unauthorized." }, 401);
         }
 
@@ -1445,7 +1471,7 @@ export default {
         }
 
         if (path === "/api/admin/reviews" && request.method === "GET") {
-          const apiKeyOk = !!env.ADMIN_API_KEY && request.headers.get("Authorization") === `Bearer ${env.ADMIN_API_KEY}`;
+          const apiKeyOk = await isAdminKey(request, env);
           if (!apiKeyOk && !canModerateReviews) return respond({ error: "Unauthorized." }, 401);
 
           const result = await env.DB.prepare(
@@ -1458,7 +1484,7 @@ export default {
         }
 
         if (path === "/api/admin/review-status" && request.method === "POST") {
-          const apiKeyOk = !!env.ADMIN_API_KEY && request.headers.get("Authorization") === `Bearer ${env.ADMIN_API_KEY}`;
+          const apiKeyOk = await isAdminKey(request, env);
           if (!apiKeyOk && !canModerateReviews) return respond({ error: "Unauthorized." }, 401);
 
           const body = await request.json();
