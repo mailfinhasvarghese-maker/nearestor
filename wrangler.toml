@@ -13,6 +13,7 @@ required = ["GOOGLE_CLIENT_ID"]
 binding = "DB"
 database_name = "kerala-marketplace-db"
 database_id = "6f0ac318-eb85-4e61-83a6-068bf75cdbac"
+migrations_dir = "migrations"
 
 [[previews.d1_databases]]
 binding = "DB"
