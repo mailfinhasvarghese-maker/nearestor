@@ -2247,9 +2247,10 @@ function openModal(type, p = null) {
     if (x[1] === 'language') {
       html += '<select id="'+id+'" required><option value="" selected disabled>Choose a language</option><option value="en">English</option><option value="ml">മലയാളം</option><option value="hi">हिन्दी</option></select>';
     } else if (x[1] === 'service') {
+      const activeMainCategories=serviceCategories.filter(c=>!c.parent_id&&Number(c.active??1)===1);
       html += '<select id="' + id + '" required>' +
-        '<option value="">Choose main category</option>' +
-        serviceCategories.filter(c=>!c.parent_id).map(c => '<option value="' + esc(c.slug) + '">' + esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name) + '</option>').join('') +
+        '<option value="">'+(activeMainCategories.length?'Choose main category':'Loading categories…')+'</option>' +
+        activeMainCategories.map(c => '<option value="' + esc(c.slug) + '">' + esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name) + '</option>').join('') +
         '</select>';
     } else if (x[1] === 'subcategory') {
       html += '<select id="' + id + '" required disabled><option value="">Choose main category first</option></select>';
@@ -2284,8 +2285,14 @@ function openModal(type, p = null) {
   }).join('');
   if(type==='provider'||type==='instant'){
     const main=$('f_service'),sub=$('f_subcategory');
-    const populate=()=>{const parent=serviceCategories.find(c=>!c.parent_id&&c.slug===main.value);const children=parent?serviceCategories.filter(c=>Number(c.parent_id)===Number(parent.id)):[];sub.innerHTML='<option value="">'+(children.length?'Choose subcategory':'No subcategories available')+'</option>'+children.map(c=>'<option value="'+esc(c.slug)+'">'+esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name)+'</option>').join('');sub.disabled=!children.length;sub.required=children.length>0;};
-    main.addEventListener('change',populate);populate();
+    const populate=()=>{const parent=serviceCategories.find(c=>!c.parent_id&&c.slug===main.value);const children=parent?serviceCategories.filter(c=>Number(c.parent_id)===Number(parent.id)&&Number(c.active??1)===1):[];sub.innerHTML='<option value="">'+(children.length?'Choose subcategory':'No subcategories available')+'</option>'+children.map(c=>'<option value="'+esc(c.slug)+'">'+esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name)+'</option>').join('');sub.disabled=!children.length;sub.required=children.length>0;};
+    const populateMain=()=>{const active=serviceCategories.filter(c=>!c.parent_id&&Number(c.active??1)===1);main.innerHTML='<option value="">'+(active.length?'Choose main category':'No active categories available')+'</option>'+active.map(c=>'<option value="'+esc(c.slug)+'">'+esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name)+'</option>').join('');populate();};
+    main.addEventListener('change',populate);
+    if(serviceCategories.some(c=>!c.parent_id)){populateMain();}
+    else{
+      main.disabled=true;main.innerHTML='<option value="">Loading categories…</option>';
+      fetch('https://api.nearestor.com/api/categories').then(response=>{if(!response.ok)throw new Error('Category request failed');return response.json();}).then(result=>{serviceCategories=Array.isArray(result.categories)?result.categories:[];populateMain();main.disabled=false;}).catch(error=>{console.error('Provider registration category loading failed:',error);main.innerHTML='<option value="">Categories unavailable — refresh and try again</option>';main.disabled=false;});
+    }
   }
   if (type === 'provider' && authToken && currentAccount) {
     const emailField = $('f_email');
