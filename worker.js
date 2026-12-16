@@ -87,24 +87,6 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
-  // Add a dedicated marketplace category for registered local shops and food businesses.
-  await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,?,?,?,NULL)")
-    .bind("Shops & Restaurants","കടകളും റെസ്റ്റോറന്റുകളും","दुकानें और रेस्टोरेंट","shops-restaurants","Discover local shops, grocery stores, restaurants, cafés and bakeries.","grid",1,5).run();
-  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' OR LOWER(name)=LOWER('Shops & Restaurants') LIMIT 1").first();
-  if(commerceCategory) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=5 WHERE id=?").bind(commerceCategory.id).run();
-  if(commerceCategory){
-    const commerceChildren=[
-      ["Grocery Stores","പലചരക്ക് കടകൾ","किराना स्टोर","grocery-stores",1],
-      ["Supermarkets","സൂപ്പർമാർക്കറ്റുകൾ","सुपरमार्केट","supermarkets",2],
-      ["Restaurants","റെസ്റ്റോറന്റുകൾ","रेस्टोरेंट","restaurants",3],
-      ["Cafés","കഫേകൾ","कैफ़े","cafes",4],
-      ["Bakeries","ബേക്കറികൾ","बेकरी","bakeries",5],
-      ["Other Shops","മറ്റ് കടകൾ","अन्य दुकानകൾ","other-shops",6]
-    ];
-    for(const [name,nameMl,nameHi,slug,sort] of commerceChildren){
-      await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,?)")
-        .bind(name,nameMl,nameHi,slug,"Local "+name.toLowerCase()+" available for nearby customers.",sort,commerceCategory.id).run();
-    }
   }
 }
 
