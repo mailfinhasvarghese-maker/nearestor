@@ -1,0 +1,56 @@
+# Nearestor D1 migrations
+
+Nearestor uses Cloudflare D1's native, ordered SQL migration system. Migration
+files are stored in this directory and are applied explicitly, outside normal
+Worker request handling.
+
+## Current state
+
+- `0001_baseline_marker.sql` is an intentional no-op. It establishes the
+  migration-history boundary without changing any existing tables or records.
+- The Worker still contains the legacy `ensureSchema()` / `runSchema()`
+  compatibility bootstrap. It is **not removed by this scaffolding change**.
+  Removing it before a complete schema snapshot and a tested migration plan
+  would risk breaking existing customer, provider, booking, review, staff and
+  delivery workflows.
+- No production D1 migration is authorized or performed by this change.
+
+## Required sequence before structural migrations
+
+1. Obtain a schema-only snapshot of the current production D1 database and
+   create a separate, non-production D1 database with representative test data.
+2. Inventory every table, column, index, foreign key and legacy compatibility
+   column. Do not infer the live schema from Worker source alone.
+3. Build additive SQL migrations against that snapshot. Preserve existing
+   provider IDs and existing account, booking, review and delivery records.
+4. Apply migrations to the non-production database using Cloudflare D1
+   migrations, then run registration, login, provider search, customer booking,
+   provider quotation, booking status and review smoke tests.
+5. Verify the deployed Worker no longer performs schema DDL or schema
+   introspection on ordinary requests before removing the legacy bootstrap.
+6. Take and verify a production backup immediately before any separately
+   approved production migration.
+
+## Applying migrations
+
+Use the Cloudflare D1 migration workflow against a **non-production database**
+first. Confirm the target database name and ID in the Cloudflare dashboard
+before running any command. Do not use a remote migration command against
+`kerala-marketplace-db` (the current production database) as part of testing.
+
+Cloudflare tracks applied migration filenames in its D1 migration history.
+Keep migration files ordered and immutable after they have been applied.
+Create a new migration for every subsequent schema change.
+
+## Backup and rollback policy
+
+- Export a verified backup before each production migration and retain it
+  outside the database being changed.
+- Prefer additive changes and compatibility reads/writes during rollout.
+- Do not drop or rename existing tables or columns as part of an initial
+  migration.
+- If a migration fails before application, stop and inspect the target and
+  migration history; do not blindly rerun modified SQL.
+- For an already-applied migration, use a reviewed forward-fix migration.
+  Do not assume that reverting Worker code reverses database changes.
+- Production migration and deployment require separate explicit approval.
