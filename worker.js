@@ -87,39 +87,6 @@ await db.prepare("CREATE TABLE IF NOT EXISTS delivery_requests (id INTEGER PRIMA
   const catInfo = await db.prepare("PRAGMA table_info(categories)").all();
   const catCols = new Set((catInfo.results || []).map(x => x.name));
   for (const [n,t] of [["description","TEXT"],["name_ml","TEXT"],["name_hi","TEXT"],["icon","TEXT DEFAULT 'grid'"],["active","INTEGER NOT NULL DEFAULT 1"],["sort_order","INTEGER NOT NULL DEFAULT 100"],["parent_id","INTEGER"]]) if (!catCols.has(n)) await db.prepare("ALTER TABLE categories ADD COLUMN "+n+" "+t).run();
-  // Ensure the five public marketplace categories exist on older production databases.
-  // INSERT OR IGNORE preserves existing category IDs and provider relationships.
-  const mainCategorySeeds=[
-    ["Transport","ഗതാഗതം","परिवहन","transport","Local transport and vehicle services.",1],
-    ["Labours & Skilled workers","തൊഴിലാളികളും വിദഗ്ധ തൊഴിലാളികളും","मजदूर और कुशल कामगार","labours-skilled-workers","Find local labourers and skilled workers.",2],
-    ["Home Services","ഗൃഹ സേവനങ്ങൾ","घरेलू सेवाएँ","home-services","Home maintenance, repair and household services.",3],
-    ["Events & Entertainment","ഇവന്റുകളും വിനോദവും","कार्यक्रम और मनोरंजन","events-entertainment","Local event, entertainment and celebration services.",4]
-  ];
-  for(const [name,nameMl,nameHi,slug,description,sort] of mainCategorySeeds){
-    await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,NULL)")
-      .bind(name,nameMl,nameHi,slug,description,sort).run();
-    const existing=await db.prepare("SELECT id FROM categories WHERE slug=? OR LOWER(name)=LOWER(?) LIMIT 1").bind(slug,name).first();
-    if(existing) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=? WHERE id=?").bind(sort,existing.id).run();
-  }
-  // Add a dedicated marketplace category for registered local shops and food businesses.
-  await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,?,?,?,NULL)")
-    .bind("Shops & Restaurants","കടകളും റെസ്റ്റോറന്റുകളും","दुकानें और रेस्टोरेंट","shops-restaurants","Discover local shops, grocery stores, restaurants, cafés and bakeries.","grid",1,5).run();
-  const commerceCategory=await db.prepare("SELECT id FROM categories WHERE slug='shops-restaurants' OR LOWER(name)=LOWER('Shops & Restaurants') LIMIT 1").first();
-  if(commerceCategory) await db.prepare("UPDATE categories SET parent_id=NULL,active=1,sort_order=5 WHERE id=?").bind(commerceCategory.id).run();
-  if(commerceCategory){
-    const commerceChildren=[
-      ["Grocery Stores","പലചരക്ക് കടകൾ","किराना स्टोर","grocery-stores",1],
-      ["Supermarkets","സൂപ്പർമാർക്കറ്റുകൾ","सुपरमार्केट","supermarkets",2],
-      ["Restaurants","റെസ്റ്റോറന്റുകൾ","रेस्टोरेंट","restaurants",3],
-      ["Cafés","കഫേകൾ","कैफ़े","cafes",4],
-      ["Bakeries","ബേക്കറികൾ","बेकरी","bakeries",5],
-      ["Other Shops","മറ്റ് കടകൾ","अन्य दुकानകൾ","other-shops",6]
-    ];
-    for(const [name,nameMl,nameHi,slug,sort] of commerceChildren){
-      await db.prepare("INSERT OR IGNORE INTO categories (name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id) VALUES (?,?,?,?,?,'grid',1,?,?)")
-        .bind(name,nameMl,nameHi,slug,"Local "+name.toLowerCase()+" available for nearby customers.",sort,commerceCategory.id).run();
-    }
-  }
 }
 
 async function geoapifyRequest(env, endpoint, params) {
@@ -748,7 +715,7 @@ export default {
         if(!canManageCategories)return respond({error:"You do not have permission to manage categories."},403);
         const body=await request.json();
         const id=Number.parseInt(body.id,10)||0, name=String(body.name||"").trim().slice(0,100), nameMl=String(body.name_ml||"").trim().slice(0,100), nameHi=String(body.name_hi||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), icon=String(body.icon||"grid").trim(), active=body.active===false?0:1, sortOrder=Number.parseInt(body.sort_order,10)||100, parentId=Number.parseInt(body.parent_id,10)||null;
-        if(icon!=="grid"&&(!icon.startsWith("data:image/png;base64,")||icon.length>82000||!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon)))return respond({error:"Category icon must be a PNG image no larger than 60 KB."},400);
+        if(icon!=="grid"&&!/^\/api\/category-icons\/[1-9][0-9]*$/.test(icon)&&(!icon.startsWith("data:image/png;base64,")||icon.length>82000||!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon)))return respond({error:"Category icon must be a PNG image no larger than 60 KB."},400);
         const slug=String(body.slug||name).trim().toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,100);
         if(!name||!slug)return respond({error:"Category name is required."},400);
         if(parentId){const parent=await env.DB.prepare("SELECT id,parent_id FROM categories WHERE id=?").bind(parentId).first();if(!parent||parent.parent_id||parentId===id)return respond({error:"Choose a valid main category. Subcategories cannot have another parent."},400);if(id>0){const children=await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE parent_id=?").bind(id).first();if(Number(children?.total||0)>0)return respond({error:"Move or remove this category's subcategories before changing its level."},400);}}
