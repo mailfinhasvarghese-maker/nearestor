@@ -1308,6 +1308,12 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 
 <script>
 let serviceCategories=[];
+const CATEGORY_CACHE_KEY='nearestor-service-categories-v1';
+let categoriesLoadPromise=null;
+try{
+  const cached=JSON.parse(localStorage.getItem(CATEGORY_CACHE_KEY)||'null');
+  if(Array.isArray(cached)&&cached.length)serviceCategories=cached;
+}catch(error){console.warn('Could not read cached categories:',error);}
 const $ = id => document.getElementById(id);
 /* Nattukaar language switch: English, Malayalam and Hindi */
 (function(){
@@ -1695,15 +1701,25 @@ function categoryIconSvg(category){
   const key=icon.toLowerCase();
   return '<svg viewBox="0 0 24 24" role="img" aria-label="'+String(category.name||'Category').replace(/[&<>"]/g,'')+' icon">'+(paths[key]||paths.grid)+'</svg>';
 }
-async function loadCategories(){
-  const filter=$('catFilter'),cards=$('categoryCards');
-  try{
-    const response=await fetch('https://api.nearestor.com/api/categories');
-    const result=await response.json();
-    if(!response.ok)throw new Error(result.error||'Could not load categories');
-    serviceCategories=Array.isArray(result.categories)?result.categories:[];
-    window.nattukaarRenderCategoryLanguage();
-  }catch(error){console.error('Category loading failed:',error);}
+function loadCategories(){
+  if(categoriesLoadPromise)return categoriesLoadPromise;
+  categoriesLoadPromise=(async()=>{
+    try{
+      const response=await fetch('https://api.nearestor.com/api/categories',{cache:'no-store'});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||'Could not load categories');
+      const fresh=Array.isArray(result.categories)?result.categories:[];
+      serviceCategories=fresh;
+      try{localStorage.setItem(CATEGORY_CACHE_KEY,JSON.stringify(fresh));}
+      catch(error){console.warn('Could not cache categories:',error);}
+      window.nattukaarRenderCategoryLanguage();
+      return serviceCategories;
+    }catch(error){
+      console.error('Category loading failed:',error);
+      return serviceCategories;
+    }finally{categoriesLoadPromise=null;}
+  })();
+  return categoriesLoadPromise;
 }
 function distanceKm(a,b){const rad=x=>x*Math.PI/180;const dLat=rad(b.lat-a.lat),dLon=rad(b.lng-a.lng);const q=Math.sin(dLat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLon/2)**2;return 6371*2*Math.atan2(Math.sqrt(q),Math.sqrt(1-q));}
 function initProviderMap(){if(mapReady||!window.L)return;providerMap=L.map("providerMap").setView([10.35,76.25],7);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(providerMap);providerMarkers=L.layerGroup().addTo(providerMap);mapReady=true;providerMap.on("moveend",()=>{if(!localSearchActive)return;const center=providerMap.getCenter();customerLocation={lat:center.lat,lng:center.lng};data.forEach(p=>{p.distanceKm=Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)?distanceKm(customerLocation,{lat:p.latitude,lng:p.longitude}):null;});render();});renderMap();}
@@ -2288,10 +2304,17 @@ function openModal(type, p = null) {
     const populate=()=>{const parent=serviceCategories.find(c=>!c.parent_id&&c.slug===main.value);const children=parent?serviceCategories.filter(c=>Number(c.parent_id)===Number(parent.id)&&Number(c.active??1)===1):[];sub.innerHTML='<option value="">'+(children.length?'Choose subcategory':'No subcategories available')+'</option>'+children.map(c=>'<option value="'+esc(c.slug)+'">'+esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name)+'</option>').join('');sub.disabled=!children.length;sub.required=children.length>0;};
     const populateMain=()=>{const active=serviceCategories.filter(c=>!c.parent_id&&Number(c.active??1)===1);main.innerHTML='<option value="">'+(active.length?'Choose main category':'No active categories available')+'</option>'+active.map(c=>'<option value="'+esc(c.slug)+'">'+esc(modalLanguage==='ml'?(c.name_ml||c.name):modalLanguage==='hi'?(c.name_hi||c.name):c.name)+'</option>').join('');populate();};
     main.addEventListener('change',populate);
-    if(serviceCategories.some(c=>!c.parent_id)){populateMain();}
-    else{
+    if(serviceCategories.some(c=>!c.parent_id)){
+      populateMain();
+    }else{
       main.disabled=true;main.innerHTML='<option value="">Loading categories…</option>';
-      fetch('https://api.nearestor.com/api/categories').then(response=>{if(!response.ok)throw new Error('Category request failed');return response.json();}).then(result=>{serviceCategories=Array.isArray(result.categories)?result.categories:[];populateMain();main.disabled=false;}).catch(error=>{console.error('Provider registration category loading failed:',error);main.innerHTML='<option value="">Categories unavailable — refresh and try again</option>';main.disabled=false;});
+      loadCategories().then(()=>{
+        populateMain();
+        main.disabled=false;
+        if(!serviceCategories.some(c=>!c.parent_id)){
+          main.innerHTML='<option value="">Categories unavailable — refresh and try again</option>';
+        }
+      });
     }
   }
   if (type === 'provider' && authToken && currentAccount) {
