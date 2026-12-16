@@ -630,13 +630,16 @@ export default {
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
         const body = await request.json();
         const id = Number.parseInt(body.booking_request_id,10);
-        const status = String(body.status||"").toLowerCase();
-        if(!Number.isInteger(id)||id<1||!["accepted","rejected","completed"].includes(status)) return respond({error:"Provide a booking and valid status."},400);
+        const requestedStatus = String(body.status||"").toLowerCase();
+        if(!Number.isInteger(id)||id<1||!["accepted","rejected","declined","completed"].includes(requestedStatus)) return respond({error:"Provide a booking and valid status."},400);
+        // The production booking_requests CHECK constraint stores a provider's rejection as 'declined'
+        // (writing 'rejected' fails with a constraint error), so clients may send either word.
+        const status = requestedStatus==="rejected" ? "declined" : requestedStatus;
         const booking = await env.DB.prepare("SELECT id,status FROM booking_requests WHERE id=? AND provider_id=?").bind(id,account.provider_id).first();
         if(!booking) return respond({error:"Booking not found for this provider."},404);
         const current = String(booking.status||"").toLowerCase();
-        if((["accepted","rejected"].includes(status)&&current!=="pending")||(status==="completed"&&current!=="accepted")) return respond({error:status==="completed"?"Only accepted bookings can be marked completed.":"Only pending bookings can be accepted or rejected."},409);
-        await env.DB.prepare("UPDATE booking_requests SET status=?,provider_response_at=CASE WHEN ? IN ('accepted','rejected') THEN CURRENT_TIMESTAMP ELSE provider_response_at END,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE id=? AND provider_id=?").bind(status,status,status,id,account.provider_id).run();
+        if((["accepted","declined"].includes(status)&&current!=="pending")||(status==="completed"&&current!=="accepted")) return respond({error:status==="completed"?"Only accepted bookings can be marked completed.":"Only pending bookings can be accepted or rejected."},409);
+        await env.DB.prepare("UPDATE booking_requests SET status=?,provider_response_at=CASE WHEN ? IN ('accepted','declined') THEN CURRENT_TIMESTAMP ELSE provider_response_at END,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE id=? AND provider_id=?").bind(status,status,status,id,account.provider_id).run();
         if(status==="accepted") await env.DB.prepare("UPDATE providers SET is_available=0,available_until=NULL WHERE id=?").bind(account.provider_id).run();
         return respond({ok:true,booking_request_id:id,status});
       }
@@ -729,7 +732,7 @@ export default {
         const bookings=result.results||[];
         const today=new Date().toISOString().slice(0,10);
         const stats={total:bookings.length,pending:0,accepted:0,completed:0,rejected:0,today:0};
-        for(const b of bookings){const status=String(b.status||"pending").toLowerCase();if(Object.prototype.hasOwnProperty.call(stats,status))stats[status]++;if(String(b.created_at||"").slice(0,10)===today)stats.today++;}
+        for(const b of bookings){const status=String(b.status||"pending").toLowerCase();if(status==="declined")stats.rejected++;else if(Object.prototype.hasOwnProperty.call(stats,status))stats[status]++;if(String(b.created_at||"").slice(0,10)===today)stats.today++;}
         return respond({bookings,stats,limit:1000});
       }
       if (path === "/api/admin/categories" && request.method === "GET") {

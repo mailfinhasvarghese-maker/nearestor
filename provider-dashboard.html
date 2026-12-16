@@ -387,7 +387,7 @@ function renderBooking(b){
  if(s==='pending')h+='<button class="btn primary" data-status="accepted" data-id="'+b.id+'">✓ Accept order</button><button class="btn danger" data-status="rejected" data-id="'+b.id+'">Reject request</button>';
  if(s==='accepted')h+='<button class="btn primary" data-status="completed" data-id="'+b.id+'">Mark job completed</button>';
  if(s==='completed')h+='<span class="muted">This booking is marked completed.</span>';
- if(s==='rejected')h+='<span class="muted">This request was rejected.</span>';
+ if(s==='rejected'||s==='declined')h+='<span class="muted">This request was rejected.</span>';
  h+='</div></article>';return h;
 }
 function bindActions(){
