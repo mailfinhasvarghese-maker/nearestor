@@ -320,10 +320,6 @@ h1 em{font-style:normal;color:var(--g)}
 @media(max-width:640px){
  .notice{padding:7px 16px;font-size:10px}
  .notice-right{display:none}
- .nav-inner{align-items:flex-start;gap:10px;padding:14px 0}
- .links{gap:8px;flex-wrap:wrap;justify-content:flex-end}
- .links a{display:none}
- .links .btn{font-size:11px;padding:9px 10px}
  .compact-hero{padding:14px 0}
  .compact-hero-inner{display:block;padding:18px;border-radius:15px}
  .compact-hero h1{font-size:29px;letter-spacing:-1px}
@@ -389,82 +385,6 @@ h1 em{font-style:normal;color:var(--g)}
  .mobile-bottom-nav button svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
  .mobile-bottom-nav button:active,.mobile-bottom-nav button:focus-visible{background:var(--mint);color:var(--g);outline:none}
  .mobile-bottom-nav button.active{color:var(--g)}
-}
-
-
-/* Mobile header: keep the brand first and show a plain Search Locally link beneath it. */
-@media (max-width: 640px) {
-  .nav-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 5px;
-    padding: 12px 0 10px;
-  }
-  .nav-inner > .brand {
-    order: 1;
-    width: 100%;
-  }
-  .nav-inner > .links {
-    display: flex !important;
-    order: 2;
-    align-self: flex-end;
-    gap: 10px;
-  }
-  .nav-inner > .brand {
-    width: auto;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .nav-inner > #searchLocallyBtn {
-    order: 2;
-    display: inline-flex;
-    align-self: flex-start;
-    width: auto;
-    min-height: 0;
-    height: auto;
-    margin: 0;
-    padding: 2px 0;
-    border: 0 !important;
-    border-radius: 0;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: var(--g);
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .nav-inner > #searchLocallyBtn:hover,
-  .nav-inner > #searchLocallyBtn:focus {
-    border: 0 !important;
-    outline: none;
-    box-shadow: none !important;
-    background: transparent !important;
-  }
-  .nav-inner > #searchLocallyBtn svg {
-    width: 17px;
-    height: 17px;
-  }
-  /* Keep the AI search and microphone available on mobile. */
-  .nav-inner > .header-search-wrap {
-    display: block !important;
-    order: 3;
-    width: 100%;
-    max-width: 100%;
-  }
-  .nav-inner > .header-search-wrap .header-search {
-    display: flex !important;
-    width: 100%;
-    max-width: 100%;
-    min-height: 46px;
-  }
-  .nav-inner > .links .guest-language-control,
-  .nav-inner > .links .auth-open-btn {
-    flex: 0 0 auto;
-  }
-  .nav-inner > .links .auth-open-btn span {
-    display: inline;
-  }
 }
 
 
@@ -556,54 +476,6 @@ h1 em{font-style:normal;color:var(--g)}
     font-size: 10px;
     letter-spacing: .015em;
   }
-  .nav {
-    background: rgba(255,255,255,.96);
-    box-shadow: 0 3px 16px rgba(48,35,68,.045);
-  }
-  .nav-inner {
-    min-height: 0;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 11px 0;
-  }
-  .nav-inner > .brand {
-    width: auto;
-    min-width: 0;
-    gap: 9px;
-    font-size: 19px;
-    letter-spacing: -.55px;
-  }
-  .brand .mark {
-    width: 40px;
-    height: 40px;
-    border-radius: 13px;
-    box-shadow: 0 5px 12px rgba(96,71,127,.18);
-  }
-  .brand small {
-    font-size: 8px;
-    letter-spacing: 1.15px;
-  }
-  .nav-inner > #searchLocallyBtn {
-    order: 2;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    width: auto;
-    min-height: 40px;
-    height: 40px;
-    padding: 0 13px;
-    border: 1px solid #e7def1 !important;
-    border-radius: 12px;
-    background: #f7f3fb !important;
-    color: #102B4D;
-    font-size: 12px;
-    font-weight: 750;
-    box-shadow: none !important;
-  }
-  .nav-inner > #searchLocallyBtn svg { width: 17px; height: 17px; }
   .compact-hero {
     padding: 15px 0 13px;
     background:
