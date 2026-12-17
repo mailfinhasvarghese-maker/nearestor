@@ -299,7 +299,7 @@ export default {
 
         return respond({
           ok: true,
-          message: "Nattukaar database connected."
+          message: "Nearestor database connected."
         });
       }
 
