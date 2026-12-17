@@ -1131,9 +1131,9 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 
 <header class="nav">
   <div class="wrap nav-inner">
-    <a class="brand" href="#">
-      <span class="mark">⌂</span>
-      <span>Nattukaar<small>KERALA LOCAL MARKETPLACE</small></span>
+    <a class="brand" href="/" aria-label="Nearestor home">
+      <span class="mark" aria-hidden="true">⌖</span>
+      <span>Nearestor<small>Services Nearby, Always</small></span>
     </a>
     <button class="btn outline search-locally-btn" id="searchLocallyBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Search Locally</span></button>
     <div class="header-search-wrap">
@@ -2918,3 +2918,179 @@ initProviderMap();
 </script>
 </body>
 </html>
+
+<style id="nearestor-mobile-header-final">
+
+/* Consolidated mobile homepage header layout */
+@media (max-width: 640px) {
+  .nav { position: sticky; top: 0; z-index: 50; }
+  .nav-inner {
+    display: grid !important;
+    grid-template-columns: minmax(0,1fr) auto !important;
+    grid-template-rows: auto auto auto;
+    align-items: center;
+    gap: 10px 12px !important;
+    height: auto !important;
+    min-height: 0;
+    padding: 10px 12px 12px !important;
+  }
+  .nav-inner > .brand {
+    grid-column: 1;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-decoration: none;
+  }
+  .nav-inner > .brand .mark {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    font-size: 22px;
+  }
+  .nav-inner > .brand > span:last-child {
+    display: flex !important;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 19px;
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -.45px;
+    white-space: nowrap;
+  }
+  .nav-inner > .brand small {
+    display: block;
+    margin-top: 4px;
+    font-size: 8px;
+    line-height: 1.1;
+    letter-spacing: .35px;
+    white-space: nowrap;
+  }
+  .nav-inner > .links {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex !important;
+    align-items: center;
+    justify-self: end;
+    gap: 7px !important;
+    min-width: 0;
+  }
+  .nav-inner > .links .guest-language-control > button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  .nav-inner > .links .guest-language-control > button svg {
+    width: 19px;
+    height: 19px;
+  }
+  .nav-inner > .links .auth-open-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 72px;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: #fff;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .nav-inner > .header-search-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .nav-inner > .header-search-wrap .header-search {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    min-height: 48px;
+    gap: 7px;
+    padding: 5px 8px;
+    border-radius: 13px;
+  }
+  .nav-inner > .header-search-wrap .ai-search-label {
+    display: none;
+  }
+  .nav-inner > .header-search-wrap .header-search > svg {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+  }
+  .nav-inner > .header-search-wrap .header-search-input-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .nav-inner > .header-search-wrap .header-search input {
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    font-size: 13px;
+  }
+  .nav-inner > .header-search-wrap .voice-search-toggle,
+  .nav-inner > .header-search-wrap .advanced-search-toggle {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    padding: 6px;
+  }
+  .nav-inner > #searchLocallyBtn {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  .nav.is-scrolled .nav-inner {
+    grid-template-columns: minmax(0,1fr) auto !important;
+    grid-template-rows: auto auto !important;
+    gap: 8px 10px !important;
+    padding: 8px 12px !important;
+  }
+  .nav.is-scrolled .nav-inner > .brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .nav.is-scrolled .nav-inner > .brand > span:last-child {
+    display: flex !important;
+  }
+  .nav.is-scrolled .nav-inner > .links {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex !important;
+  }
+  .nav.is-scrolled .nav-inner > .header-search-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .nav.is-scrolled .nav-inner > #searchLocallyBtn {
+    display: none !important;
+  }
+}
+@media (max-width: 360px) {
+  .nav-inner > .brand > span:last-child { font-size: 17px; }
+  .nav-inner > .brand small { font-size: 7px; }
+  .nav-inner > .links .auth-open-btn { min-width: 64px; padding: 0 7px; }
+}
+
+</style>
