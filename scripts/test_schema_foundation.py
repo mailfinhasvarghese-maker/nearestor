@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Automated, disposable SQLite QA for Nearestor migrations 0002-0004.
+
+Uses only Python's standard library. No live D1 database or production secrets
+are accessed. The test database exists only in memory and is discarded at exit.
+"""
+from pathlib import Path
+import re
+import sqlite3
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS = ROOT / "migrations"
+
+
+class SchemaFoundationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = sqlite3.connect(":memory:")
+        cls.db.row_factory = sqlite3.Row
+        cls.db.execute("PRAGMA foreign_keys = ON")
+        for filename in (
+            "0002_baseline_production_schema.sql",
+            "0003_drop_legacy_tables.sql",
+            "0004_add_business_and_category_foundation.sql",
+        ):
+            cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_expected_new_tables_and_indexes_exist(self):
+        expected_tables = {
+            "business_profiles", "business_branches",
+            "business_profile_members", "category_translations",
+            "category_aliases",
+        }
+        expected_indexes = {
+            "idx_business_profiles_owner",
+            "idx_business_profiles_primary_provider",
+            "idx_business_branches_code",
+            "idx_business_branches_business",
+            "idx_business_branches_provider",
+            "idx_business_members_account",
+            "idx_category_aliases_category",
+            "idx_category_aliases_lookup",
+        }
+        rows = self.db.execute(
+            "SELECT name, type FROM sqlite_master WHERE type IN ('table','index')"
+        ).fetchall()
+        actual_tables = {r["name"] for r in rows if r["type"] == "table"}
+        actual_indexes = {r["name"] for r in rows if r["type"] == "index"}
+        self.assertTrue(expected_tables <= actual_tables)
+        self.assertTrue(expected_indexes <= actual_indexes)
+
+    def test_existing_marketplace_records_remain_compatible(self):
+        db = self.db
+        db.execute(
+            """INSERT INTO user_accounts
+               (email, display_name, password_salt, password_hash, role, language)
+               VALUES (?, ?, ?, ?, 'customer', 'en')""",
+            ("qa@example.invalid", "QA Customer", "salt", "hash"),
+        )
+        account_id = db.execute(
+            "SELECT id FROM user_accounts WHERE email=?", ("qa@example.invalid",)
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO categories (name, slug, name_ml, name_hi)
+               VALUES ('QA Transport', 'qa-transport', 'ഗതാഗതം', 'परिवहन')"""
+        )
+        category_id = db.execute(
+            "SELECT id FROM categories WHERE slug='qa-transport'"
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO providers
+               (business_name, contact_name, phone, email, district, town,
+                address, description, years_experience, status, category_id,
+                is_available)
+               VALUES ('QA Taxi', 'QA Contact', '0000000000', 'qa-provider@example.invalid',
+                       'Ernakulam', 'Kochi', 'QA address', 'QA provider', 2,
+                       'active', ?, 1)""",
+            (category_id,),
+        )
+        provider_id = db.execute(
+            "SELECT id FROM providers WHERE email='qa-provider@example.invalid'"
+        ).fetchone()["id"]
+        db.execute(
+            """INSERT INTO user_sessions (account_id, token_hash, expires_at)
+               VALUES (?, 'qa-session-hash', '2099-01-01 00:00:00')""",
+            (account_id,),
+        )
+        db.execute(
+            """INSERT INTO booking_requests
+               (provider_id, customer_name, customer_phone, service_location, details)
+               VALUES (?, 'QA Customer', '0000000000', 'Kochi', 'QA booking')""",
+            (provider_id,),
+        )
+        booking_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        db.execute(
+            "UPDATE booking_requests SET provider_quote=250, status='accepted' WHERE id=?",
+            (booking_id,),
+        )
+        db.execute(
+            """INSERT INTO customer_reviews
+               (provider_id, reviewer_name, rating, review_text, status, booking_request_id, customer_account_id)
+               VALUES (?, 'QA Customer', 5, 'QA review', 'pending', ?, ?)""",
+            (provider_id, booking_id, account_id),
+        )
+
+        # Legacy provider/category identifiers and fields remain queryable.
+        result = db.execute(
+            """SELECT p.id, p.business_name, c.name, c.name_ml, c.name_hi
+               FROM providers p JOIN categories c ON c.id=p.category_id
+               WHERE p.id=?""",
+            (provider_id,),
+        ).fetchone()
+        self.assertEqual(result["id"], provider_id)
+        self.assertEqual(result["business_name"], "QA Taxi")
+        self.assertEqual(result["name_ml"], "ഗതാഗതം")
+        self.assertEqual(result["name_hi"], "परिवहन")
+        self.assertEqual(
+            db.execute("SELECT status FROM booking_requests WHERE id=?", (booking_id,)).fetchone()[0],
+            "accepted",
+        )
+        self.assertEqual(
+            db.execute("SELECT provider_quote FROM booking_requests WHERE id=?", (booking_id,)).fetchone()[0],
+            250,
+        )
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM customer_reviews WHERE provider_id=?", (provider_id,)).fetchone()[0],
+            1,
+        )
+
+        # Additive identity mapping points at the existing IDs; no provider is recreated.
+        db.execute(
+            """INSERT INTO business_profiles
+               (display_name, slug, owner_account_id, primary_provider_id)
+               VALUES ('QA Business', 'qa-business', ?, ?)""",
+            (account_id, provider_id),
+        )
+        business_id = db.execute(
+            "SELECT id FROM business_profiles WHERE slug='qa-business'"
+        ).fetchone()[0]
+        db.execute(
+            """INSERT INTO business_branches
+               (business_id, provider_id, branch_name, branch_code, is_primary)
+               VALUES (?, ?, 'Main branch', 'MAIN', 1)""",
+            (business_id, provider_id),
+        )
+        self.assertEqual(
+            db.execute("SELECT id FROM providers WHERE email='qa-provider@example.invalid'").fetchone()[0],
+            provider_id,
+        )
+
+    def test_business_members_translations_and_aliases(self):
+        db = self.db
+        db.execute(
+            "INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role) VALUES ('owner@example.invalid','Owner','s','h','customer')"
+        )
+        account_id = db.execute(
+            "SELECT id FROM user_accounts WHERE email='owner@example.invalid'"
+        ).fetchone()[0]
+        db.execute("INSERT INTO categories (name,slug) VALUES ('QA Category','qa-category')")
+        category_id = db.execute(
+            "SELECT id FROM categories WHERE slug='qa-category'"
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO business_profiles (display_name,slug,owner_account_id) VALUES ('QA Business','qa-members',?)",
+            (account_id,),
+        )
+        business_id = db.execute(
+            "SELECT id FROM business_profiles WHERE slug='qa-members'"
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO business_profile_members (business_id,account_id,role) VALUES (?,?,'owner')",
+            (business_id, account_id),
+        )
+        db.execute(
+            "INSERT INTO category_translations (category_id,language,name) VALUES (?,'ml','പരീക്ഷണ വിഭാഗം')",
+            (category_id,),
+        )
+        db.execute(
+            "INSERT INTO category_aliases (category_id,language,alias_text,normalized_alias) VALUES (?,'en','Test synonym','test synonym')",
+            (category_id,),
+        )
+        self.assertEqual(
+            db.execute("SELECT role FROM business_profile_members WHERE business_id=?", (business_id,)).fetchone()[0],
+            "owner",
+        )
+        self.assertEqual(
+            db.execute("SELECT name FROM category_translations WHERE category_id=? AND language='ml'", (category_id,)).fetchone()[0],
+            "പരീക്ഷണ വിഭാഗം",
+        )
+        self.assertEqual(
+            db.execute("SELECT category_id FROM category_aliases WHERE normalized_alias='test synonym'").fetchone()[0],
+            category_id,
+        )
+
+    def test_unique_and_foreign_key_constraints(self):
+        db = self.db
+        db.execute(
+            "INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role) VALUES ('constraints@example.invalid','QA','s','h','customer')"
+        )
+        account_id = db.execute(
+            "SELECT id FROM user_accounts WHERE email='constraints@example.invalid'"
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO business_profiles (display_name,slug,owner_account_id) VALUES ('One','unique-business',?)",
+            (account_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO business_profiles (display_name,slug,owner_account_id) VALUES ('Duplicate','unique-business',?)",
+                (account_id,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO business_profile_members (business_id,account_id,role) VALUES (999999,?, 'owner')",
+                (account_id,),
+            )
+        db.execute("INSERT INTO categories (name,slug) VALUES ('Alias Category','alias-category')")
+        category_id = db.execute(
+            "SELECT id FROM categories WHERE slug='alias-category'"
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO category_aliases (category_id,language,alias_text,normalized_alias) VALUES (?,'en','Alias','same alias')",
+            (category_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO category_aliases (category_id,language,alias_text,normalized_alias) VALUES (?,'en','Duplicate','same alias')",
+                (category_id,),
+            )
+
+    def test_migration_0004_is_repeat_safe(self):
+        self.db.executescript(
+            (MIGRATIONS / "0004_add_business_and_category_foundation.sql").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='business_profiles'").fetchone()[0],
+            1,
+        )
+
+    def test_foreign_key_integrity(self):
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_worker_has_no_request_time_schema_bootstrap(self):
+        worker = (ROOT / "worker.js").read_text(encoding="utf-8")
+        forbidden = (
+            r"\bensureSchema\s*\(",
+            r"\brunSchema\s*\(",
+        )
+        for pattern in forbidden:
+            self.assertIsNone(re.search(pattern, worker, re.IGNORECASE), pattern)
+
+        # PRAGMA table_info is permitted only in the authenticated admin
+        # inspection route; it is not a request-time schema bootstrap.
+        inspection = worker.find('if (path === "/api/admin/schema"')
+        self.assertGreaterEqual(inspection, 0)
+        protected_route = worker[inspection:inspection + 1800]
+        self.assertIn("isAdminKey(request, env)", protected_route)
+        self.assertIn("PRAGMA table_info", protected_route)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

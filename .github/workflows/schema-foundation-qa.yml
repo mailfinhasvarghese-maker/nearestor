@@ -1,0 +1,33 @@
+name: Schema foundation QA
+
+on:
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "worker.js"
+      - "scripts/test_schema_foundation.py"
+      - ".github/workflows/schema-foundation-qa.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/**"
+      - "worker.js"
+      - "scripts/test_schema_foundation.py"
+      - ".github/workflows/schema-foundation-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite-schema-qa:
+    name: Disposable SQLite migration and compatibility tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run schema foundation tests
+        run: python scripts/test_schema_foundation.py
