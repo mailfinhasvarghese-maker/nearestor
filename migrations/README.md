@@ -21,7 +21,11 @@ Worker request handling.
   production database this changes nothing, because the bootstrap was a no-op
   there (verified: production's schema already contains every table, column and
   index the bootstrap defined).
-- No production D1 migration is authorized or performed by this change.
+- `0003_drop_legacy_tables.sql` drops four unused legacy tables. It was run on
+  production on 2026-12-17 after a backup of their only data
+  (`docs/backups/`), with the owner's explicit approval. It is a no-op wherever the
+  tables are already gone.
+- Apart from `0003` above, no production D1 migration has been run: `0001` and `0002` are no-ops on production. Any further production migration needs its own explicit approval and a verified backup.
 
 ## Required sequence before structural migrations
 

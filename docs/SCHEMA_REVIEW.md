@@ -38,39 +38,29 @@ counter and filter, and the provider dashboard's "This request was rejected"
 note, now recognise `declined`. Regression test: build a database from `0002`,
 reject a booking, expect HTTP 200 and stored status `declined`.
 
-## 3. Legacy tables (proposal only, nothing executed)
+## 3. Legacy tables (dropped 2026-12-17)
 
-Four production tables are not referenced by `worker.js` or any page:
+Four production tables were not referenced by `worker.js` or any page. They were
+dropped from production on 2026-12-17 with the owner's approval, using
+`migrations/0003_drop_legacy_tables.sql`:
 
-| Table | Rows (2026-12-16) | Notes |
+| Table | Rows before drop | Notes |
 |---|---|---|
 | `bookings` | 0 | superseded by `booking_requests` |
-| `reviews` | 0 | superseded by `customer_reviews`; owns `idx_reviews_provider` |
+| `reviews` | 0 | superseded by `customer_reviews`; owned `idx_reviews_provider` |
 | `provider_services` | 0 | never used |
-| `service_categories` | 5 | superseded by `categories`; referenced by the three tables above |
+| `service_categories` | 5 | superseded by `categories`; rows saved in `docs/backups/legacy_service_categories_2026-12-17.sql` |
 
-Proposed cleanup, **not** placed in `migrations/` so it cannot be applied by
-accident (`wrangler d1 migrations apply` runs everything in that directory):
+Checks done before: no live table, view or trigger referenced them; the Worker
+and all pages contain no reference to them. Checks done after: live row counts
+unchanged (providers 4, booking_requests 4, customer_reviews 2, user_accounts 10,
+categories 20), and a content signature of the whole production schema equals the
+one computed locally from `0002` + `0003` (52 objects). `nearestor-test-db` got the
+same drop and is identical.
 
-```sql
--- Order matters: children first.
-DROP TABLE IF EXISTS reviews;
-DROP TABLE IF EXISTS bookings;
-DROP TABLE IF EXISTS provider_services;
-DROP TABLE IF EXISTS service_categories;
-```
-
-Preconditions before anyone runs this:
-
-1. A verified export of production (`wrangler d1 export kerala-marketplace-db`),
-   stored outside the database.
-2. Look at the 5 `service_categories` rows and confirm nothing needs them.
-3. Run it against a non-production copy first and repeat the smoke tests in
-   `migrations/README.md`.
-4. Separate, explicit approval for the production run (per the migration policy).
-
-Note: `idx_bookings_provider` is an index on `booking_requests`, not on
-`bookings`. It is live; do not drop it with the legacy tables.
+`0003` uses `IF EXISTS`, so applying it to a database where they are already gone
+is a no-op. Note: `idx_bookings_provider` is an index on `booking_requests`, not on
+`bookings`; it is live and was kept.
 
 ## 4. Removal of `ensureSchema()` (done)
 
@@ -83,4 +73,4 @@ Note: `idx_bookings_provider` is an index on `booking_requests`, not on
    (`worker.js` has no `CREATE`/`ALTER` statements left). Deploy to a preview
    first. A preview database must be built from `migrations/` before use; the
    preview database `nearestor-test-db` already is.
-4. Execute the legacy-table cleanup in section 3 as a separate, approved change.
+4. The legacy-table cleanup in section 3 has been executed.
