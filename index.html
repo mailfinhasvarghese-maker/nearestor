@@ -2551,6 +2551,7 @@ $('authForm').addEventListener('submit',async function(e){
  const r=await fetch('https://api.nearestor.com/api/auth/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');
  authToken=d.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();closeAuth();
  if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}
+ if(currentAccount&&currentAccount.role==='provider'&&currentAccount.provider_id){location.replace('/provider-dashboard.html');return;}
  if(completeAuthReturn())return;
  if(registering){$('registrationLanguageSelect').value=currentAccount.language||'en';$('registrationLanguageMessage').textContent='You can change this later from Account settings.';$('registrationLanguageBg').classList.add('open');document.body.style.overflow='hidden';}
  toast(registering?'Account created successfully.':'Signed in successfully.');
