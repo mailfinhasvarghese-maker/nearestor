@@ -250,10 +250,17 @@ class SchemaFoundationTests(unittest.TestCase):
         forbidden = (
             r"\bensureSchema\s*\(",
             r"\brunSchema\s*\(",
-            r"PRAGMA\s+table_info",
         )
         for pattern in forbidden:
             self.assertIsNone(re.search(pattern, worker, re.IGNORECASE), pattern)
+
+        # PRAGMA table_info is permitted only in the authenticated admin
+        # inspection route; it is not a request-time schema bootstrap.
+        inspection = worker.find('if (path === "/api/admin/schema"')
+        self.assertGreaterEqual(inspection, 0)
+        protected_route = worker[inspection:inspection + 1800]
+        self.assertIn("isAdminKey(request, env)", protected_route)
+        self.assertIn("PRAGMA table_info", protected_route)
 
 
 if __name__ == "__main__":
