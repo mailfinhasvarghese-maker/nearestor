@@ -16,9 +16,9 @@ database_id = "6f0ac318-eb85-4e61-83a6-068bf75cdbac"
 migrations_dir = "migrations"
 
 # Preview deployments must NEVER touch production data. This points at the
-# separate, non-production test database (nearestor-test-db). The Worker creates
-# its tables on the first request to any route other than GET /api/providers
-# (for example GET /api/health).
+# separate, non-production test database (nearestor-test-db). The Worker no longer
+# creates tables itself: a new preview database must have the migrations in
+# migrations/ applied first (see migrations/README.md).
 [[previews.d1_databases]]
 binding = "DB"
 database_id = "6472047d-39d5-4694-8609-d0206524ef00"

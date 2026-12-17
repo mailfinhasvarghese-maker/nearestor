@@ -72,13 +72,15 @@ Preconditions before anyone runs this:
 Note: `idx_bookings_provider` is an index on `booking_requests`, not on
 `bookings`. It is live; do not drop it with the legacy tables.
 
-## 4. Path to removing `ensureSchema()`
+## 4. Removal of `ensureSchema()` (done)
 
 1. Apply `0002` to a fresh non-production database and run the smoke tests
    listed in `migrations/README.md`.
 2. The Worker does not need DDL at request time. Verified on 2026-12-16: against
    a database built from `0002`, the bootstrap created no objects, added no
    columns and altered no definitions (57 objects before and after).
-3. Remove `ensureSchema()` / `runSchema()` and the per-request call, then deploy
-   to a preview first.
+3. `ensureSchema()` / `runSchema()` and the per-request call are removed
+   (`worker.js` has no `CREATE`/`ALTER` statements left). Deploy to a preview
+   first. A preview database must be built from `migrations/` before use; the
+   preview database `nearestor-test-db` already is.
 4. Execute the legacy-table cleanup in section 3 as a separate, approved change.

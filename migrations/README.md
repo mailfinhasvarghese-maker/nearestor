@@ -14,11 +14,13 @@ Worker request handling.
   request so the database matches production (the Worker's bootstrap omits some
   production constraints). See `docs/SCHEMA_REVIEW.md` for the comparison, a bug
   this exposed, and the proposed legacy-table cleanup.
-- The Worker still contains the legacy `ensureSchema()` / `runSchema()`
-  compatibility bootstrap. It is **not removed by this scaffolding change**.
-  Removing it before a complete schema snapshot and a tested migration plan
-  would risk breaking existing customer, provider, booking, review, staff and
-  delivery workflows.
+- The Worker no longer contains the legacy `ensureSchema()` / `runSchema()`
+  bootstrap: it never creates or alters tables while serving requests. **Every
+  new database (preview, test, local or fresh production) must have these
+  migrations applied before the Worker is used with it.** On the existing
+  production database this changes nothing, because the bootstrap was a no-op
+  there (verified: production's schema already contains every table, column and
+  index the bootstrap defined).
 - No production D1 migration is authorized or performed by this change.
 
 ## Required sequence before structural migrations
