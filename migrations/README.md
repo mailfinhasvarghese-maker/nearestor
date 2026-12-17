@@ -25,7 +25,8 @@ Worker request handling.
   production on 2026-12-17 after a backup of their only data
   (`docs/backups/`), with the owner's explicit approval. It is a no-op wherever the
   tables are already gone.
-- Apart from `0003` above, no production D1 migration has been run: `0001` and `0002` are no-ops on production. Any further production migration needs its own explicit approval and a verified backup.
+- `0004_add_business_and_category_foundation.sql` adds optional business profiles, branch mappings, business members, category translations and category aliases. It creates new tables only; it does not backfill existing listings or modify existing records. It is not yet applied to production. See `docs/ADDITIVE_MARKETPLACE_FOUNDATION.md`.
+- Apart from `0003` above, no structural production D1 migration has been run. Any further production migration needs a verified backup and a separate rollout decision.
 
 ## Required sequence before structural migrations
 
@@ -35,11 +36,13 @@ Worker request handling.
    column. Do not infer the live schema from Worker source alone.
 3. Build additive SQL migrations against that snapshot. Preserve existing
    provider IDs and existing account, booking, review and delivery records.
+   Migration 0004 is the first optional business/category foundation.
 4. Apply migrations to the non-production database using Cloudflare D1
    migrations, then run registration, login, provider search, customer booking,
-   provider quotation, booking status and review smoke tests.
-5. Verify the deployed Worker no longer performs schema DDL or schema
-   introspection on ordinary requests before removing the legacy bootstrap.
+   provider quotation, booking status, review and delivery smoke tests.
+5. Confirm existing API responses and identifiers remain unchanged. The Worker
+   has already had request-time schema DDL removed; protected admin schema
+   inspection is separate from ordinary requests.
 6. Take and verify a production backup immediately before any separately
    approved production migration.
 
