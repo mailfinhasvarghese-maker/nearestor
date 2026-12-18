@@ -103,8 +103,13 @@ async function calculateDeliveryQuotes(env, body) {
   ]);
   if(!pa||!da)throw new Error("Choose active pickup and destination Panchayats.");
   const route=await getDeliveryRoute(env,pickup,dropoff);
-  const partners=await env.DB.prepare("SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a1 ON a1.partner_id=p.id AND a1.panchayat_id=? AND a1.active=1 JOIN delivery_partner_service_areas a2 ON a2.partner_id=p.id AND a2.panchayat_id=? AND a2.active=1 WHERE p.status='active' ORDER BY p.company_name").bind(pickupPanchayat,dropoffPanchayat).all();
-  const offers=[], parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()), part=k=>parts.find(x=>x.type===k)?.value;
+  const samePanchayat=pickupPanchayat===dropoffPanchayat;
+  const partnerSql=samePanchayat
+    ? "SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? AND a.active=1 WHERE p.status='active' ORDER BY p.company_name"
+    : "SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a1 ON a1.partner_id=p.id AND a1.panchayat_id=? AND a1.active=1 JOIN delivery_partner_service_areas a2 ON a2.partner_id=p.id AND a2.panchayat_id=? AND a2.active=1 WHERE p.status='active' ORDER BY p.company_name";
+  const partners=await (samePanchayat?env.DB.prepare(partnerSql).bind(pickupPanchayat).all():env.DB.prepare(partnerSql).bind(pickupPanchayat,dropoffPanchayat).all());
+  const offers=[], rejected={weight:0,fragile:0,category:0,hours:0,pricing:0};
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()), part=k=>parts.find(x=>x.type===k)?.value;
   const day=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(part("weekday")), minutes=Number(part("hour"))*60+Number(part("minute"));
   for(const partner of partners.results||[]){
     const [bands,rules,hours,policies]=await Promise.all([
@@ -113,19 +118,31 @@ async function calculateDeliveryQuotes(env, body) {
       env.DB.prepare("SELECT opens_at,closes_at,is_closed FROM delivery_partner_hours WHERE partner_id=? AND weekday=?").bind(partner.id,day).first(),
       env.DB.prepare("SELECT cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text FROM delivery_partner_policies WHERE partner_id=?").bind(partner.id).first()
     ]);
-    if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg))continue;
-    if(fragile&&rules&&!Number(rules.accepts_fragile))continue;
-    if(rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase()))continue;}
-    if(hours&&(Number(hours.is_closed)||!hours.opens_at||!hours.closes_at||minutes<Number(hours.opens_at.slice(0,2))*60+Number(hours.opens_at.slice(3,5))||minutes>Number(hours.closes_at.slice(0,2))*60+Number(hours.closes_at.slice(3,5))))continue;
+    if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg)){rejected.weight++;continue;}
+    if(fragile&&rules&&!Number(rules.accepts_fragile)){rejected.fragile++;continue;}
+    if(rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase())){rejected.category++;continue;}}
+    if(hours&&(Number(hours.is_closed)||!hours.opens_at||!hours.closes_at||minutes<Number(hours.opens_at.slice(0,2))*60+Number(hours.opens_at.slice(3,5))||minutes>Number(hours.closes_at.slice(0,2))*60+Number(hours.closes_at.slice(3,5)))){rejected.hours++;continue;}
     const band=(bands.results||[]).find(b=>route.distance_km>=Number(b.min_distance_km)&&route.distance_km<=Number(b.max_distance_km));
-    if(!band)continue;
+    if(!band){rejected.pricing++;continue;}
     const price=Math.round((Number(band.base_fee_inr)+Math.max(0,weight-Number(band.included_weight_kg))*Number(band.extra_per_kg_inr))*100)/100;
     offers.push({partner_id:partner.id,company_name:partner.company_name,price_inr:price,distance_km:Number(route.distance_km.toFixed(2)),duration_minutes:Math.round(route.duration_minutes),terms_text:policies?.terms_text||"",cancellation_fees:{requested:Number(policies?.cancellation_fee_requested||0),accepted:Number(policies?.cancellation_fee_accepted||0),assigned:Number(policies?.cancellation_fee_assigned||0),picked_up:Number(policies?.cancellation_fee_picked_up||0),out_for_delivery:Number(policies?.cancellation_fee_out_for_delivery||0)}});
   }
   offers.sort((a,b)=>a.price_inr-b.price_inr);
-  return {route,offers,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
+  let availability_message="";
+  if(!offers.length){
+    if(!(partners.results||[]).length) availability_message="No active delivery partner is assigned to both selected Panchayats. Ask Nearestor support to check the partner's activation and service-area assignment.";
+    else {
+      const reasons=[];
+      if(rejected.pricing)reasons.push("no active pricing band covers this road distance");
+      if(rejected.hours)reasons.push("outside the partner's operating hours");
+      if(rejected.weight)reasons.push("parcel exceeds the partner's weight limit");
+      if(rejected.fragile)reasons.push("fragile parcels are not accepted");
+      if(rejected.category)reasons.push("parcel category is not accepted");
+      availability_message=reasons.length?"An assigned partner was found, but no quote is available because "+reasons.join("; ")+". Review the partner's settings or adjust the parcel details.":"No partner could provide a quote for this request. Please review the partner configuration.";
+    }
+  }
+  return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
-
 async function getAccount(request, db) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
