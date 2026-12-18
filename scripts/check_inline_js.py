@@ -15,7 +15,7 @@ FILES = [
     "delivery-person.html",
     "provider-dashboard.html",
 ]
-SCRIPT_RE = re.compile(r"<script\\b(?![^>]*\\bsrc=)[^>]*>(.*?)</script\\s*>", re.I | re.S)
+SCRIPT_RE = re.compile(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script\s*>", re.I | re.S)
 
 for relative in FILES:
     path = ROOT / relative
@@ -29,5 +29,5 @@ for relative in FILES:
             temp.flush()
             result = subprocess.run(["node", "--check", temp.name], text=True, capture_output=True)
         if result.returncode:
-            raise SystemExit(f"JavaScript syntax error in {relative}, inline script {number}:\\n{result.stderr}")
+            raise SystemExit(f"JavaScript syntax error in {relative}, inline script {number}:\n{result.stderr}")
     print(f"JavaScript syntax OK: {relative}")
