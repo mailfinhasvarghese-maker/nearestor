@@ -409,7 +409,7 @@ export default {
           }
         }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({profiles,active_role:account.role});
+        return respond({profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/account/language" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
