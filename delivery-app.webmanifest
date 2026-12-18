@@ -1,0 +1,18 @@
+{
+  "id": "/delivery-login.html",
+  "name": "Nearestor Delivery",
+  "short_name": "Nearestor Delivery",
+  "description": "Delivery partner and delivery person workspace for Nearestor.",
+  "start_url": "/delivery-login.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f8fb",
+  "theme_color": "#173C69",
+  "icons": [
+    { "src": "/assets/nearestor-logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Delivery partner", "url": "/delivery-partner.html" },
+    { "name": "Delivery person", "url": "/delivery-person.html" }
+  ]
+}
