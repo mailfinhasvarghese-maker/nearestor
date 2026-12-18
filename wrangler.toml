@@ -48,3 +48,6 @@ binding = "DB"
 database_name = "nearestor-test-db"
 database_id = "6472047d-39d5-4694-8609-d0206524ef00"
 migrations_dir = "migrations"
+[[env.test.r2_buckets]]
+binding = "IMAGES"
+bucket_name = "nearestor-test-provider-images"
