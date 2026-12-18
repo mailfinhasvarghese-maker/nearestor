@@ -1097,7 +1097,7 @@ export default {
         if(!membership||membership.partner_status!=="active")return respond({error:"This account is not an active delivery person."},403);
         await expireDeliveryOffers(env,membership.partner_id,account.id);
         const presence=await env.DB.prepare("SELECT available,latitude,longitude,updated_at FROM delivery_person_presence WHERE partner_id=? AND account_id=?").bind(membership.partner_id,account.id).first();
-        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id WHERE ass.partner_id=? AND ass.delivery_person_account_id=? ORDER BY r.updated_at DESC LIMIT 100").bind(membership.partner_id,account.id).all();
+        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,t.status AS assignment_status FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_dispatch_attempts t ON t.request_id=r.id AND t.delivery_person_account_id=ass.delivery_person_account_id WHERE ass.partner_id=? AND ass.delivery_person_account_id=? ORDER BY r.updated_at DESC LIMIT 100").bind(membership.partner_id,account.id).all();
         return respond({partner:{company_name:membership.company_name},presence:presence||{available:0},requests:rows.results||[]});
       }
 
@@ -1181,7 +1181,7 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
         if(!["customer","provider"].includes(account.role))return respond({error:"This account cannot view customer delivery requests."},403);
-        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,p.company_name,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,o.otp_hash,o.otp_cipher,o.expires_at,o.attempts FROM delivery_requests r JOIN delivery_partners p ON p.id=r.partner_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_delivery_otps o ON o.request_id=r.id WHERE r.customer_account_id=? ORDER BY r.created_at DESC LIMIT 100").bind(account.id).all();
+        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,p.company_name,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,o.otp_hash,o.otp_cipher,o.expires_at,o.attempts,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,rt.rating AS my_rating FROM delivery_requests r JOIN delivery_partners p ON p.id=r.partner_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_delivery_otps o ON o.request_id=r.id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_ratings rt ON rt.request_id=r.id AND rt.customer_account_id=r.customer_account_id WHERE r.customer_account_id=? ORDER BY r.created_at DESC LIMIT 100").bind(account.id).all();
         const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
         const requests=await Promise.all((rows.results||[]).map(async r=>{
           let otp=null;
@@ -1197,6 +1197,20 @@ export default {
           return {...safe,otp,otp_expires_at:otp?expires_at:null};
         }));
         return respond({requests});
+      }
+
+      if (path === "/api/delivery/my-requests/rating" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        if(!["customer","provider"].includes(account.role))return respond({error:"Only the customer who booked this delivery can rate it."},403);
+        const body=await request.json(),requestId=Number.parseInt(body.request_id,10),rating=Number.parseInt(body.rating,10),review=String(body.review||"").trim().slice(0,500);
+        if(!Number.isInteger(requestId)||requestId<1||!Number.isInteger(rating)||rating<1||rating>5)return respond({error:"Choose a rating from 1 to 5 stars."},400);
+        const row=await env.DB.prepare("SELECT r.id,r.partner_id,r.customer_account_id,r.status,ass.delivery_person_account_id FROM delivery_requests r JOIN delivery_request_assignments ass ON ass.request_id=r.id WHERE r.id=? AND r.customer_account_id=?").bind(requestId,account.id).first();
+        if(!row)return respond({error:"Delivery request not found."},404);
+        if(row.status!=="delivered")return respond({error:"You can rate a delivery after it has been delivered."},409);
+        try{await env.DB.prepare("INSERT INTO delivery_person_ratings (partner_id,delivery_person_account_id,customer_account_id,request_id,rating,review_text) VALUES (?,?,?,?,?,?)").bind(row.partner_id,row.delivery_person_account_id,account.id,requestId,rating,review).run();}
+        catch(error){if(String(error.message||"").includes("UNIQUE"))return respond({error:"You have already rated this delivery."},409);throw error;}
+        return respond({ok:true,message:"Thank you. Your delivery rating has been saved."});
       }
 
       if (path === "/api/delivery/me" && request.method === "GET") {
