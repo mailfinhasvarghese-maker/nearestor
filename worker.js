@@ -363,7 +363,7 @@ export default {
         if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return respond({error:"Password recovery is not configured yet. Please contact Nearestor support."},503);
         if (await rateLimited(env.DB,"password-reset-ip:"+ip,8,3600)) return respond({error:"Too many requests. Please wait before trying again."},429);
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
         if (await rateLimited(env.DB,"password-reset-email:"+email,3,3600)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
         const account=await env.DB.prepare("SELECT id,email,display_name FROM user_accounts WHERE email=?").bind(email).first();
         if (account && env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
