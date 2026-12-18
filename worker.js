@@ -383,7 +383,8 @@ export default {
           const token=randomToken(), tokenHash=await hashText(token);
           await env.DB.prepare("DELETE FROM password_reset_tokens WHERE account_id=?").bind(account.id).run();
           await env.DB.prepare("INSERT INTO password_reset_tokens (account_id,token_hash,expires_at) VALUES (?,?,datetime('now','+30 minutes'))").bind(account.id,tokenHash).run();
-          const resetUrl="https://nearestor.com/reset-password.html?token="+encodeURIComponent(token);
+          const ecosystem=body.ecosystem==="delivery"?"delivery":"marketplace";
+          const resetUrl="https://nearestor.com/reset-password.html?token="+encodeURIComponent(token)+"&ecosystem="+ecosystem;
           const safeName=String(account.display_name||"there").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
           const mail=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[account.email],subject:"Reset your Nearestor password",html:"<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#19324d'><h2 style='color:#173C69'>Reset your Nearestor password</h2><p>Hello "+safeName+",</p><p>We received a request to reset your password. Use the secure link below. It expires in 30 minutes and can be used once.</p><p><a href='"+resetUrl+"' style='display:inline-block;background:#173C69;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none'>Reset password</a></p><p>If you did not request this, you can ignore this email.</p></div>"})});
           if(!mail.ok){const detail=(await mail.text()).slice(0,300);console.error("Password reset email failed",mail.status,detail);await env.DB.prepare("DELETE FROM password_reset_tokens WHERE account_id=?").bind(account.id).run();}
