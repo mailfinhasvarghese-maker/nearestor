@@ -98,6 +98,8 @@ function deliveryDistanceKm(aLat,aLng,bLat,bLng){
   return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
 }
 async function autoAssignDelivery(env,partnerId,requestId,actorId){
+  const dispatchSetting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(partnerId).first();
+  if(dispatchSetting && Number(dispatchSetting.enabled)!==1)return {assigned:false,reason:"automatic_dispatch_disabled"};
   const requestRow=await env.DB.prepare("SELECT id,status,pickup_lat,pickup_lng FROM delivery_requests WHERE id=? AND partner_id=?").bind(requestId,partnerId).first();
   if(!requestRow||requestRow.status!=="accepted")return {assigned:false,reason:"request_not_ready"};
   const existing=await env.DB.prepare("SELECT delivery_person_account_id FROM delivery_request_assignments WHERE request_id=?").bind(requestId).first();
@@ -111,7 +113,7 @@ async function autoAssignDelivery(env,partnerId,requestId,actorId){
     return {...p,distance_km:distance,score:ratingScore*0.6+proximityScore*0.4};
   }).sort((a,b)=>b.score-a.score||a.distance_km-b.distance_km);
   for(const person of ranked){
-    const insert=await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM delivery_request_assignments WHERE request_id=?) ON CONFLICT(request_id) DO NOTHING").bind(requestId,partnerId,person.account_id,actorId,requestId).run();
+    const insert=await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM delivery_request_assignments WHERE request_id=?) AND NOT EXISTS (SELECT 1 FROM delivery_request_assignments x JOIN delivery_requests xr ON xr.id=x.request_id WHERE x.partner_id=? AND x.delivery_person_account_id=? AND xr.status IN ('accepted','pickup_completed','out_for_delivery')) ON CONFLICT(request_id) DO NOTHING").bind(requestId,partnerId,person.account_id,actorId,requestId,partnerId,person.account_id).run();
     if(!insert.meta.changes)continue;
     await env.DB.batch([
       env.DB.prepare("INSERT INTO delivery_dispatch_attempts (request_id,partner_id,delivery_person_account_id,status,offered_at) VALUES (?,?,?,'offered',CURRENT_TIMESTAMP)").bind(requestId,partnerId,person.account_id),
@@ -1044,6 +1046,16 @@ export default {
       }
 
 
+      if (path === "/api/delivery/dispatch-settings" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can change automatic dispatch."},403);
+        const body=await request.json();
+        if(typeof body.enabled!=="boolean")return respond({error:"Choose whether automatic dispatch should be enabled."},400);
+        await env.DB.prepare("INSERT INTO delivery_partner_dispatch_settings (partner_id,enabled,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP").bind(access.membership.partner_id,body.enabled?1:0).run();
+        return respond({ok:true,enabled:body.enabled,message:body.enabled?"Automatic dispatch enabled.":"Automatic dispatch disabled. New requests will remain available for manual assignment."});
+      }
+
       if (path === "/api/delivery/requests" && request.method === "GET") {
         const access=await getDeliveryMembership(request,env.DB);
         if(access.error)return respond({error:access.error},access.status);
@@ -1055,7 +1067,8 @@ export default {
           env.DB.prepare("SELECT r.id,r.customer_account_id,r.pickup_address,r.pickup_lat,r.pickup_lng,r.pickup_panchayat_id,r.dropoff_address,r.dropoff_lat,r.dropoff_lng,r.dropoff_panchayat_id,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,COALESCE(a.display_name,'Customer') AS customer_name,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,COALESCE(dp.phone,'') AS delivery_person_phone FROM delivery_requests r LEFT JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id LEFT JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN user_accounts a ON a.id=r.customer_account_id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_profiles dp ON dp.partner_id=ass.partner_id AND dp.account_id=ass.delivery_person_account_id WHERE r.partner_id=? ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'accepted' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,r.created_at DESC LIMIT 100").bind(access.membership.partner_id).all(),
           env.DB.prepare("SELECT u.account_id,a.display_name,dp.phone FROM delivery_partner_users u JOIN user_accounts a ON a.id=u.account_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.partner_id=? AND u.role='delivery_person' AND u.status='active' AND dp.active=1 ORDER BY a.display_name").bind(access.membership.partner_id).all()
         ]);
-        return respond({partner:{id:access.membership.partner_id,company_name:access.membership.company_name,role:access.membership.role},requests:requests.results||[],delivery_people:people.results||[]});
+        const dispatchSetting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(access.membership.partner_id).first();
+        return respond({partner:{id:access.membership.partner_id,company_name:access.membership.company_name,role:access.membership.role,auto_dispatch_enabled:dispatchSetting?Number(dispatchSetting.enabled):1},requests:requests.results||[],delivery_people:people.results||[]});
       }
       if (path === "/api/delivery/requests/action" && request.method === "POST") {
         const access=await getDeliveryMembership(request,env.DB);
