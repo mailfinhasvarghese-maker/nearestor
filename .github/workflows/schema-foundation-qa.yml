@@ -33,3 +33,5 @@ jobs:
         run: python scripts/test_schema_foundation.py
       - name: Check Worker JavaScript syntax
         run: node --check worker.js
+      - name: Check inline JavaScript in account pages
+        run: python scripts/check_inline_js.py
