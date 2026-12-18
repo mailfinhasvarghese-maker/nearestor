@@ -31,3 +31,5 @@ jobs:
           python-version: "3.12"
       - name: Run schema foundation tests
         run: python scripts/test_schema_foundation.py
+      - name: Check Worker JavaScript syntax
+        run: node --check worker.js
