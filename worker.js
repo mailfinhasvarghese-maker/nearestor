@@ -359,6 +359,18 @@ export default {
         const token = await issueSession(account.id,env.DB);
         return respond({ok:true,token,account:{id:account.id,email:account.email,display_name:account.display_name,language:account.language||'en',role:account.role,provider_id:account.provider_id,job_role_id:account.job_role_id||null,job_title:account.job_title||null,permissions_json:account.permissions_json||"[]",is_main_admin:Number(account.is_main_admin||0)===1}});
       }
+      if (path === "/api/delivery/auth/login" && request.method === "POST") {
+        if (await rateLimited(env.DB,"delivery-login-ip:"+ip,30,900)) return respond({error:"Too many delivery sign-in attempts. Please try again shortly."},429);
+        const body=await request.json(),email=String(body.email||"").trim().toLowerCase(),password=String(body.password||"");
+        if(await rateLimited(env.DB,"delivery-login:"+ip+":"+email,8,900))return respond({error:"Too many sign-in attempts. Please try again shortly."},429);
+        const account=await env.DB.prepare("SELECT id,email,display_name,password_salt,password_hash FROM user_accounts WHERE email=?").bind(email).first();
+        const digest=await derivePassword(password,account?account.password_salt:"no-such-account-salt");
+        if(!account||digest!==account.password_hash)return respond({error:"Email or password is incorrect."},401);
+        const access=await env.DB.prepare("SELECT u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' LIMIT 1").bind(account.id).first();
+        if(!access)return respond({error:"This account does not have an active Nearestor Delivery profile."},403);
+        const token=await issueSession(account.id,env.DB);
+        return respond({ok:true,token,account:{id:account.id,email:account.email,display_name:account.display_name,role:access.role,company_name:access.company_name},ecosystem:"delivery"});
+      }
       if (path === "/api/auth/password-reset/request" && request.method === "POST") {
         if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return respond({error:"Password recovery is not configured yet. Please contact Nearestor support."},503);
         if (await rateLimited(env.DB,"password-reset-ip:"+ip,8,3600)) return respond({error:"Too many requests. Please wait before trying again."},429);
@@ -400,19 +412,24 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
         const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
-        if(account.provider_id)profiles.push({type:"provider",label:"Provider",url:"/provider-dashboard.html"});
+        if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider-dashboard.html"});
+        if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
+        return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+      }
+      if (path === "/api/delivery/account/profiles" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in to Delivery."},401);
         const memberships=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name").bind(account.id).all();
+        const profiles=[];
         for(const membership of memberships.results||[]){
           if(membership.role==="delivery_person")profiles.push({type:"delivery_person",label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
-          else if(["owner","manager"].includes(membership.role)) {
+          else if(["owner","manager"].includes(membership.role)){
             profiles.push({type:"delivery_partner",label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
             profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
-          } else if(membership.role==="dispatcher") {
-            profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
-          }
+          } else if(membership.role==="dispatcher")profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
         }
-        if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        if(!profiles.length)return respond({error:"This account has no active delivery access."},403);
+        return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/account/language" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
