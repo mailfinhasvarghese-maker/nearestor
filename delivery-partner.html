@@ -56,7 +56,7 @@ function tab(name){document.querySelectorAll('[data-tab]').forEach(b=>b.classLis
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
 async function load(){
  if(!token){showLogin();return;}
- try{const me=await api('/api/delivery/workspace');data=me;$('loginBox').classList.add('hidden');$('workspace').classList.remove('hidden');render();}
+ try{const me=await api('/api/delivery/workspace');data=me;$('workspace').classList.remove('hidden');render();}
  catch(e){if(/sign in/i.test(e.message)){showLogin(e.message);return;}showLogin(e.message);}
 }
 function render(){
