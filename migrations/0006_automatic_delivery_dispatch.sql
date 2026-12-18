@@ -44,3 +44,11 @@ CREATE TABLE IF NOT EXISTS delivery_dispatch_attempts (
 CREATE INDEX IF NOT EXISTS idx_delivery_presence_available ON delivery_person_presence(partner_id,available,updated_at);
 CREATE INDEX IF NOT EXISTS idx_delivery_ratings_person ON delivery_person_ratings(partner_id,delivery_person_account_id,rating);
 CREATE INDEX IF NOT EXISTS idx_delivery_dispatch_pending ON delivery_dispatch_attempts(partner_id,status,offered_at);
+
+-- Partner-level control. Missing rows default to enabled in the Worker.
+CREATE TABLE IF NOT EXISTS delivery_partner_dispatch_settings (
+  partner_id INTEGER PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(partner_id) REFERENCES delivery_partners(id)
+);
