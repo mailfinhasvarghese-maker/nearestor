@@ -44,7 +44,7 @@ main{padding:24px 0 60px}.hero{margin-bottom:18px}.hero h1{font-size:27px;margin
 </div></div></section>
 </main>
 <script>
-const API='https://api.nearestor.com', $=id=>document.getElementById(id), tokenKey='nearestor_delivery_token';
+const API='https://nearestor-test-api.abmg-events.workers.dev', $=id=>document.getElementById(id), tokenKey='nearestor_delivery_token';
 let token=localStorage.getItem(tokenKey)||'', data=null;
 const headers=extra=>Object.assign({'Authorization':'Bearer '+token},extra||{});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
