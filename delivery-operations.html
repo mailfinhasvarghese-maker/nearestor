@@ -25,5 +25,5 @@ $("forgotOpsPassword").addEventListener("click",async()=>{
 });
 $("loginBtn").addEventListener("click",async()=>{const status=$("loginStatus");status.classList.remove("hidden");status.textContent="Signing in…";try{const r=await fetch(API+"/api/delivery/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:$("loginEmail").value,password:$("loginPassword").value})});const d=await r.json();if(!r.ok)throw Error(d.error||"Sign-in failed.");token=d.token;localStorage.setItem(tokenKey,token);await load();}catch(e){status.textContent=e.message;}});
 $("signOut").addEventListener("click",async()=>{try{if(token)await api("/api/auth/logout","POST",{});}catch(e){}localStorage.removeItem(tokenKey);token="";showLogin("You have signed out.");});
-if(token)load();else showLogin();
+if(token){load();setInterval(()=>{if(token)load();},20000);}else showLogin();
 </script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script></body></html>
