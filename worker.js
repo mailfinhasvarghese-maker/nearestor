@@ -365,6 +365,7 @@ export default {
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
         if (await rateLimited(env.DB,"password-reset-email:"+email,3,3600)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
+        await env.DB.prepare("DELETE FROM password_reset_tokens WHERE expires_at<=datetime('now')").run();
         const account=await env.DB.prepare("SELECT id,email,display_name FROM user_accounts WHERE email=?").bind(email).first();
         if (account && env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
           const token=randomToken(), tokenHash=await hashText(token);
@@ -381,7 +382,7 @@ export default {
         if (await rateLimited(env.DB,"password-reset-complete:"+ip,10,3600)) return respond({error:"Too many attempts. Please wait before trying again."},429);
         const body=await request.json(), token=String(body.token||""), password=String(body.password||"");
         if(token.length<30||token.length>200||password.length<10||password.length>200)return respond({error:"Use a valid reset link and a password of at least 10 characters."},400);
-        const reset=await env.DB.prepare("SELECT id,account_id FROM password_reset_tokens WHERE token_hash=? AND expires_at>datetime('now')").bind(await hashText(token)).first();
+        const reset=await env.DB.prepare("DELETE FROM password_reset_tokens WHERE token_hash=? AND expires_at>datetime('now') RETURNING account_id").bind(await hashText(token)).first();
         if(!reset)return respond({error:"This password reset link is invalid or has expired. Request a new one."},400);
         const salt=randomToken(), digest=await derivePassword(password,salt);
         await env.DB.prepare("UPDATE user_accounts SET password_salt=?,password_hash=? WHERE id=?").bind(salt,digest,reset.account_id).run();
