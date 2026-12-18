@@ -360,6 +360,7 @@ export default {
         return respond({ok:true,token,account:{id:account.id,email:account.email,display_name:account.display_name,language:account.language||'en',role:account.role,provider_id:account.provider_id,job_role_id:account.job_role_id||null,job_title:account.job_title||null,permissions_json:account.permissions_json||"[]",is_main_admin:Number(account.is_main_admin||0)===1}});
       }
       if (path === "/api/auth/password-reset/request" && request.method === "POST") {
+        if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return respond({error:"Password recovery is not configured yet. Please contact Nearestor support."},503);
         if (await rateLimited(env.DB,"password-reset-ip:"+ip,8,3600)) return respond({error:"Too many requests. Please wait before trying again."},429);
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
         if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
