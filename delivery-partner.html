@@ -17,7 +17,7 @@ main{padding:24px 0 60px}.hero{margin-bottom:18px}.hero h1{font-size:27px;margin
 .table{width:100%;border-collapse:collapse;margin-top:10px}.table th,.table td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;font-size:12px}.table input{width:100%;min-width:65px;padding:8px;border:1px solid var(--line);border-radius:7px}.day{display:grid;grid-template-columns:100px 1fr 1fr 90px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.day input[type=time]{width:100%;padding:7px;border:1px solid var(--line);border-radius:7px}.day label{display:flex;align-items:center;gap:5px}
 #loginBox{max-width:440px;margin:60px auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px}.hidden{display:none!important}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.tabs{position:static;display:grid;grid-template-columns:repeat(2,1fr)}.tabs button{font-size:12px;padding:9px}.grid{grid-template-columns:1fr}.day{grid-template-columns:75px 1fr 1fr 72px;gap:5px}.panel{padding:15px}.hero h1{font-size:23px}}
-</style></head>
+</style><link rel="manifest" href="/delivery-app.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Nearestor Delivery"></head>
 <body>
 <header><div class="wrap top"><div><div class="brand">Nearestor · Delivery</div><div class="muted">Partner workspace</div></div><div class="actions"><a class="btn soft" href="/delivery-operations.html" style="text-decoration:none">Request inbox</a><a class="btn outline" href="/delivery-person.html" style="text-decoration:none">Delivery person view</a><a class="btn outline" href="/delivery-account-switch.html" style="text-decoration:none">Switch account</a><button class="btn outline" id="signOut">Sign out</button></div></div></header>
 <main class="wrap">
@@ -95,4 +95,4 @@ $('forgotPartnerPassword').addEventListener('click',async()=>{
 $('loginBtn').addEventListener('click',async()=>{const status=$('loginStatus');status.classList.remove('hidden');status.textContent='Signing in…';try{const r=await fetch(API+'/api/delivery/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('loginEmail').value,password:$('loginPassword').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed.');token=d.token;localStorage.setItem(tokenKey,token);await load();}catch(e){status.textContent=e.message;}});
 $('signOut').addEventListener('click',async()=>{try{if(token)await api('/api/auth/logout','POST',{});}catch(e){}localStorage.removeItem(tokenKey);token='';showLogin('You have signed out.');});
 load();
-</script></body></html>
+</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script></body></html>
