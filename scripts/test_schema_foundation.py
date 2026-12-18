@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated, disposable SQLite QA for Nearestor migrations 0002-0004.
+"""Automated, disposable SQLite QA for Nearestor migrations 0002-0005.
 
 Uses only Python's standard library. No live D1 database or production secrets
 are accessed. The test database exists only in memory and is discarded at exit.
@@ -23,6 +23,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "0002_baseline_production_schema.sql",
             "0003_drop_legacy_tables.sql",
             "0004_add_business_and_category_foundation.sql",
+            "0005_password_reset_tokens.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -34,7 +35,7 @@ class SchemaFoundationTests(unittest.TestCase):
         expected_tables = {
             "business_profiles", "business_branches",
             "business_profile_members", "category_translations",
-            "category_aliases",
+            "category_aliases", "password_reset_tokens",
         }
         expected_indexes = {
             "idx_business_profiles_owner",
@@ -44,7 +45,8 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_business_branches_provider",
             "idx_business_members_account",
             "idx_category_aliases_category",
-            "idx_category_aliases_lookup",
+            "idx_category_aliases_lookup", "idx_password_reset_tokens_expiry",
+            "idx_password_reset_tokens_account",
         }
         rows = self.db.execute(
             "SELECT name, type FROM sqlite_master WHERE type IN ('table','index')"
@@ -151,6 +153,33 @@ class SchemaFoundationTests(unittest.TestCase):
         self.assertEqual(
             db.execute("SELECT id FROM providers WHERE email='qa-provider@example.invalid'").fetchone()[0],
             provider_id,
+        )
+
+    def test_password_reset_tokens_are_account_scoped_and_single_use_ready(self):
+        db = self.db
+        db.execute(
+            "INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role) VALUES ('reset@example.invalid','Reset User','salt','hash','customer')"
+        )
+        account_id = db.execute(
+            "SELECT id FROM user_accounts WHERE email='reset@example.invalid'"
+        ).fetchone()[0]
+        db.execute(
+            """INSERT INTO password_reset_tokens (account_id,token_hash,expires_at)
+               VALUES (?, 'sha256-test-token-hash', '2099-01-01 00:00:00')""",
+            (account_id,),
+        )
+        token = db.execute(
+            "SELECT account_id,token_hash FROM password_reset_tokens WHERE token_hash='sha256-test-token-hash'"
+        ).fetchone()
+        self.assertEqual(token["account_id"], account_id)
+        self.assertEqual(token["token_hash"], "sha256-test-token-hash")
+        db.execute(
+            "DELETE FROM password_reset_tokens WHERE token_hash=? AND expires_at>datetime('now') RETURNING account_id",
+            ("sha256-test-token-hash",),
+        )
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM password_reset_tokens WHERE account_id=?", (account_id,)).fetchone()[0],
+            0,
         )
 
     def test_business_members_translations_and_aliases(self):
