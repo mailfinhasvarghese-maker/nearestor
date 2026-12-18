@@ -26,6 +26,7 @@ Worker request handling.
   (`docs/backups/`), with the owner's explicit approval. It is a no-op wherever the
   tables are already gone.
 - `0004_add_business_and_category_foundation.sql` adds optional business profiles, branch mappings, business members, category translations and category aliases. It creates new tables only; it does not backfill existing listings or modify existing records. It is not yet applied to production. See `docs/ADDITIVE_MARKETPLACE_FOUNDATION.md`.
+- `0005_password_reset_tokens.sql` adds a dedicated table for hashed, one-time password-reset tokens. It does not modify existing accounts or sessions. It must be applied before enabling the password-reset endpoints.
 - Apart from `0003` above, no structural production D1 migration has been run. Any further production migration needs a verified backup and a separate rollout decision.
 
 ## Required sequence before structural migrations
@@ -69,3 +70,13 @@ Create a new migration for every subsequent schema change.
 - For an already-applied migration, use a reviewed forward-fix migration.
   Do not assume that reverting Worker code reverses database changes.
 - Production migration and deployment require separate explicit approval.
+
+## Password recovery email configuration
+
+The Worker password recovery endpoints require:
+- Secret `RESEND_API_KEY`: an API key from Resend.
+- Variable `RESEND_FROM_EMAIL`: a sender identity verified in Resend, for example `Nearestor <no-reply@nearestor.com>`.
+
+Verify the sending domain and its DNS records in Resend before enabling these settings. The API never reveals whether an email address has an account. Reset tokens are stored only as SHA-256 hashes, expire after 30 minutes, and are invalidated after use. A successful reset revokes all existing sessions and signs the user in with a new session.
+
+Migration `0005` must first be tested on the non-production D1 database. Do not apply it to production until a current backup is verified and the production migration is explicitly approved.
