@@ -359,9 +359,56 @@ export default {
         const token = await issueSession(account.id,env.DB);
         return respond({ok:true,token,account:{id:account.id,email:account.email,display_name:account.display_name,language:account.language||'en',role:account.role,provider_id:account.provider_id,job_role_id:account.job_role_id||null,job_title:account.job_title||null,permissions_json:account.permissions_json||"[]",is_main_admin:Number(account.is_main_admin||0)===1}});
       }
+      if (path === "/api/auth/password-reset/request" && request.method === "POST") {
+        if (await rateLimited(env.DB,"password-reset-ip:"+ip,8,3600)) return respond({error:"Too many requests. Please wait before trying again."},429);
+        const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
+        if (await rateLimited(env.DB,"password-reset-email:"+email,3,3600)) return respond({message:"If an account matches that email, password reset instructions will be sent."});
+        const account=await env.DB.prepare("SELECT id,email,display_name FROM user_accounts WHERE email=?").bind(email).first();
+        if (account && env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
+          const token=randomToken(), tokenHash=await hashText(token);
+          await env.DB.prepare("DELETE FROM password_reset_tokens WHERE account_id=?").bind(account.id).run();
+          await env.DB.prepare("INSERT INTO password_reset_tokens (account_id,token_hash,expires_at) VALUES (?,?,datetime('now','+30 minutes'))").bind(account.id,tokenHash).run();
+          const resetUrl="https://nearestor.com/reset-password.html?token="+encodeURIComponent(token);
+          const safeName=String(account.display_name||"there").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+          const mail=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[account.email],subject:"Reset your Nearestor password",html:"<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#19324d'><h2 style='color:#173C69'>Reset your Nearestor password</h2><p>Hello "+safeName+",</p><p>We received a request to reset your password. Use the secure link below. It expires in 30 minutes and can be used once.</p><p><a href='"+resetUrl+"' style='display:inline-block;background:#173C69;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none'>Reset password</a></p><p>If you did not request this, you can ignore this email.</p></div>"})});
+          if(!mail.ok){const detail=(await mail.text()).slice(0,300);console.error("Password reset email failed",mail.status,detail);await env.DB.prepare("DELETE FROM password_reset_tokens WHERE account_id=?").bind(account.id).run();}
+        }
+        return respond({message:"If an account matches that email, password reset instructions will be sent."});
+      }
+      if (path === "/api/auth/password-reset/complete" && request.method === "POST") {
+        if (await rateLimited(env.DB,"password-reset-complete:"+ip,10,3600)) return respond({error:"Too many attempts. Please wait before trying again."},429);
+        const body=await request.json(), token=String(body.token||""), password=String(body.password||"");
+        if(token.length<30||token.length>200||password.length<10||password.length>200)return respond({error:"Use a valid reset link and a password of at least 10 characters."},400);
+        const reset=await env.DB.prepare("SELECT id,account_id FROM password_reset_tokens WHERE token_hash=? AND expires_at>datetime('now')").bind(await hashText(token)).first();
+        if(!reset)return respond({error:"This password reset link is invalid or has expired. Request a new one."},400);
+        const salt=randomToken(), digest=await derivePassword(password,salt);
+        await env.DB.prepare("UPDATE user_accounts SET password_salt=?,password_hash=? WHERE id=?").bind(salt,digest,reset.account_id).run();
+        await env.DB.prepare("DELETE FROM password_reset_tokens WHERE account_id=?").bind(reset.account_id).run();
+        await env.DB.prepare("DELETE FROM user_sessions WHERE account_id=?").bind(reset.account_id).run();
+        const session=await issueSession(reset.account_id,env.DB);
+        const profile=await env.DB.prepare("SELECT id,email,display_name,language,role,provider_id FROM user_accounts WHERE id=?").bind(reset.account_id).first();
+        return respond({ok:true,message:"Password updated. You are now signed in.",token:session,account:profile});
+      }
       if (path === "/api/auth/me" && request.method === "GET") {
         const account = await getAccount(request,env.DB);
         return account ? respond({account}) : respond({error:"Please sign in."},401);
+      }
+      if (path === "/api/account/profiles" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
+        if(account.provider_id)profiles.push({type:"provider",label:"Provider",url:"/provider-dashboard.html"});
+        const memberships=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name").bind(account.id).all();
+        for(const membership of memberships.results||[]){
+          if(membership.role==="delivery_person")profiles.push({type:"delivery_person",label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
+          else {
+            profiles.push({type:"delivery_partner",label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
+            if(["owner","manager","dispatcher"].includes(membership.role))profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          }
+        }
+        if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
+        return respond({profiles,active_role:account.role});
       }
       if (path === "/api/account/language" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
