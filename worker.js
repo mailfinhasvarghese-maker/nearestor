@@ -91,6 +91,48 @@ async function getDeliveryRoute(env, pickup, dropoff) {
       .map(([lng, lat]) => [lat, lng])
   };
 }
+
+function deliveryDistanceKm(aLat,aLng,bLat,bLng){
+  const rad=n=>n*Math.PI/180, dLat=rad(bLat-aLat),dLng=rad(bLng-aLng);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(aLat))*Math.cos(rad(bLat))*Math.sin(dLng/2)**2;
+  return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
+async function autoAssignDelivery(env,partnerId,requestId,actorId){
+  const requestRow=await env.DB.prepare("SELECT id,status,pickup_lat,pickup_lng FROM delivery_requests WHERE id=? AND partner_id=?").bind(requestId,partnerId).first();
+  if(!requestRow||requestRow.status!=="accepted")return {assigned:false,reason:"request_not_ready"};
+  const existing=await env.DB.prepare("SELECT delivery_person_account_id FROM delivery_request_assignments WHERE request_id=?").bind(requestId).first();
+  if(existing)return {assigned:true,account_id:existing.delivery_person_account_id,already_assigned:true};
+  const people=await env.DB.prepare("SELECT u.account_id,a.display_name,dp.phone,pr.latitude,pr.longitude,COALESCE(rt.avg_rating,4.0) AS avg_rating,COALESCE(rt.rating_count,0) AS rating_count FROM delivery_partner_users u JOIN user_accounts a ON a.id=u.account_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id JOIN delivery_person_presence pr ON pr.partner_id=u.partner_id AND pr.account_id=u.account_id LEFT JOIN (SELECT partner_id,delivery_person_account_id,AVG(rating) AS avg_rating,COUNT(*) AS rating_count FROM delivery_person_ratings GROUP BY partner_id,delivery_person_account_id) rt ON rt.partner_id=u.partner_id AND rt.delivery_person_account_id=u.account_id WHERE u.partner_id=? AND u.role='delivery_person' AND u.status='active' AND dp.active=1 AND pr.available=1 AND pr.updated_at>=datetime('now','-15 minutes') AND NOT EXISTS (SELECT 1 FROM delivery_request_assignments x JOIN delivery_requests xr ON xr.id=x.request_id WHERE x.partner_id=u.partner_id AND x.delivery_person_account_id=u.account_id AND xr.status IN ('accepted','pickup_completed','out_for_delivery')) AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_attempts at WHERE at.request_id=? AND at.delivery_person_account_id=u.account_id)").bind(partnerId,requestId).all();
+  const ranked=(people.results||[]).map(p=>{
+    const distance=deliveryDistanceKm(Number(p.latitude),Number(p.longitude),Number(requestRow.pickup_lat),Number(requestRow.pickup_lng));
+    const rating=Math.max(1,Math.min(5,Number(p.avg_rating)||4));
+    const ratingScore=rating/5;
+    const proximityScore=Math.exp(-distance/8);
+    return {...p,distance_km:distance,score:ratingScore*0.6+proximityScore*0.4};
+  }).sort((a,b)=>b.score-a.score||a.distance_km-b.distance_km);
+  for(const person of ranked){
+    const insert=await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM delivery_request_assignments WHERE request_id=?) ON CONFLICT(request_id) DO NOTHING").bind(requestId,partnerId,person.account_id,actorId,requestId).run();
+    if(!insert.meta.changes)continue;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO delivery_dispatch_attempts (request_id,partner_id,delivery_person_account_id,status,offered_at) VALUES (?,?,?,'offered',CURRENT_TIMESTAMP)").bind(requestId,partnerId,person.account_id),
+      env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'auto_assigned',?)").bind(requestId,partnerId,actorId,JSON.stringify({delivery_person_account_id:person.account_id,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0,score:Number(person.score.toFixed(4))}))
+    ]);
+    return {assigned:true,account_id:person.account_id,name:person.display_name,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0};
+  }
+  return {assigned:false,reason:"no_available_people"};
+}
+async function expireDeliveryOffers(env,partnerId,actorId){
+  const expired=await env.DB.prepare("SELECT a.request_id,a.delivery_person_account_id FROM delivery_request_assignments a JOIN delivery_dispatch_attempts t ON t.request_id=a.request_id AND t.delivery_person_account_id=a.delivery_person_account_id WHERE a.partner_id=? AND t.status='offered' AND t.offered_at<=datetime('now','-2 minutes')").bind(partnerId).all();
+  for(const row of expired.results||[]){
+    await env.DB.batch([
+      env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='expired',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(row.request_id,row.delivery_person_account_id),
+      env.DB.prepare("DELETE FROM delivery_request_assignments WHERE request_id=? AND delivery_person_account_id=?").bind(row.request_id,row.delivery_person_account_id),
+      env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'offer_expired',?)").bind(row.request_id,partnerId,actorId,String(row.delivery_person_account_id))
+    ]);
+    await autoAssignDelivery(env,partnerId,row.request_id,actorId);
+  }
+}
+
 async function calculateDeliveryQuotes(env, body) {
   const pickup={lat:Number(body.pickup_lat),lng:Number(body.pickup_lng)}, dropoff={lat:Number(body.dropoff_lat),lng:Number(body.dropoff_lng)};
   const pickupPanchayat=Number.parseInt(body.pickup_panchayat_id,10), dropoffPanchayat=Number.parseInt(body.dropoff_panchayat_id,10);
@@ -1006,6 +1048,9 @@ export default {
         const access=await getDeliveryMembership(request,env.DB);
         if(access.error)return respond({error:access.error},access.status);
         if(!["owner","manager","dispatcher"].includes(access.membership.role))return respond({error:"Delivery request operations are not available to this account."},403);
+        await expireDeliveryOffers(env,access.membership.partner_id,access.account.id);
+        const pending=await env.DB.prepare("SELECT id FROM delivery_requests WHERE partner_id=? AND status='accepted' AND id NOT IN (SELECT request_id FROM delivery_request_assignments)").bind(access.membership.partner_id).all();
+        for(const row of pending.results||[])await autoAssignDelivery(env,access.membership.partner_id,row.id,access.account.id);
         const [requests,people]=await Promise.all([
           env.DB.prepare("SELECT r.id,r.customer_account_id,r.pickup_address,r.pickup_lat,r.pickup_lng,r.pickup_panchayat_id,r.dropoff_address,r.dropoff_lat,r.dropoff_lng,r.dropoff_panchayat_id,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,COALESCE(a.display_name,'Customer') AS customer_name,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,COALESCE(dp.phone,'') AS delivery_person_phone FROM delivery_requests r LEFT JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id LEFT JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN user_accounts a ON a.id=r.customer_account_id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_profiles dp ON dp.partner_id=ass.partner_id AND dp.account_id=ass.delivery_person_account_id WHERE r.partner_id=? ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'accepted' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,r.created_at DESC LIMIT 100").bind(access.membership.partner_id).all(),
           env.DB.prepare("SELECT u.account_id,a.display_name,dp.phone FROM delivery_partner_users u JOIN user_accounts a ON a.id=u.account_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.partner_id=? AND u.role='delivery_person' AND u.status='active' AND dp.active=1 ORDER BY a.display_name").bind(access.membership.partner_id).all()
@@ -1028,7 +1073,11 @@ export default {
           const result=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(next,requestId,partnerId).run();
           if(!result.meta.changes)return respond({error:"The request was updated by another team member. Refresh the inbox."},409);
           await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,partnerId,access.account.id,next,reason).run();
-          return respond({ok:true,status:next,message:action==="accept"?"Delivery request accepted.":"Delivery request rejected."});
+          if(action==="accept"){
+            const dispatch=await autoAssignDelivery(env,partnerId,requestId,access.account.id);
+            return respond({ok:true,status:next,dispatch,message:dispatch.assigned?"Request accepted and automatically offered to the best available delivery person.": "Request accepted. No eligible delivery person is currently online; use manual assignment or retry when someone becomes available."});
+          }
+          return respond({ok:true,status:next,message:"Delivery request rejected."});
         }
         if(requestRow.status!=="accepted")return respond({error:"Accept the delivery request before assigning a delivery person."},409);
         const personId=Number.parseInt(body.delivery_person_account_id,10);
@@ -1046,8 +1095,25 @@ export default {
         if(!account)return respond({error:"Please sign in."},401);
         const membership=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 LIMIT 1").bind(account.id).first();
         if(!membership||membership.partner_status!=="active")return respond({error:"This account is not an active delivery person."},403);
+        await expireDeliveryOffers(env,membership.partner_id,account.id);
+        const presence=await env.DB.prepare("SELECT available,latitude,longitude,updated_at FROM delivery_person_presence WHERE partner_id=? AND account_id=?").bind(membership.partner_id,account.id).first();
         const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id WHERE ass.partner_id=? AND ass.delivery_person_account_id=? ORDER BY r.updated_at DESC LIMIT 100").bind(membership.partner_id,account.id).all();
-        return respond({partner:{company_name:membership.company_name},requests:rows.results||[]});
+        return respond({partner:{company_name:membership.company_name},presence:presence||{available:0},requests:rows.results||[]});
+      }
+
+      if (path === "/api/delivery/person/availability" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const membership=await env.DB.prepare("SELECT u.partner_id FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 AND p.status='active' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"This account is not an active delivery person."},403);
+        const body=await request.json(),available=body.available===true;
+        let lat=null,lng=null;
+        if(available){
+          lat=Number(body.latitude);lng=Number(body.longitude);
+          if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return respond({error:"Share a valid current location to become available for automatic dispatch."},400);
+        }
+        await env.DB.prepare("INSERT INTO delivery_person_presence (partner_id,account_id,available,latitude,longitude,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id,account_id) DO UPDATE SET available=excluded.available,latitude=excluded.latitude,longitude=excluded.longitude,updated_at=CURRENT_TIMESTAMP").bind(membership.partner_id,account.id,available?1:0,lat,lng).run();
+        return respond({ok:true,available,message:available?"You are available for automatic delivery assignment. Your location will be refreshed when you update availability.":"You are now offline and will not receive automatic assignments."});
       }
 
       if (path === "/api/delivery/person/status" && request.method === "POST") {
@@ -1056,9 +1122,26 @@ export default {
         const membership=await env.DB.prepare("SELECT u.partner_id,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 LIMIT 1").bind(account.id).first();
         if(!membership||membership.partner_status!=="active")return respond({error:"This account is not an active delivery person."},403);
         const body=await request.json(),requestId=Number.parseInt(body.request_id,10),action=String(body.action||"").toLowerCase();
-        if(!Number.isInteger(requestId)||requestId<1||!["pickup_completed","out_for_delivery","delivered"].includes(action))return respond({error:"Choose a valid delivery status."},400);
-        const row=await env.DB.prepare("SELECT r.id,r.status FROM delivery_requests r JOIN delivery_request_assignments ass ON ass.request_id=r.id WHERE r.id=? AND r.partner_id=? AND ass.delivery_person_account_id=? AND ass.partner_id=?").bind(requestId,membership.partner_id,account.id,membership.partner_id).first();
+        if(!Number.isInteger(requestId)||requestId<1||!["accept_assignment","decline_assignment","pickup_completed","out_for_delivery","delivered"].includes(action))return respond({error:"Choose a valid delivery action."},400);
+        const row=await env.DB.prepare("SELECT r.id,r.status,t.status AS assignment_status FROM delivery_requests r JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN delivery_dispatch_attempts t ON t.request_id=r.id AND t.delivery_person_account_id=ass.delivery_person_account_id WHERE r.id=? AND r.partner_id=? AND ass.delivery_person_account_id=? AND ass.partner_id=?").bind(requestId,membership.partner_id,account.id,membership.partner_id).first();
         if(!row)return respond({error:"This delivery is not assigned to your account."},404);
+        if(action==="accept_assignment"){
+          if(row.assignment_status!=="offered")return respond({error:"This delivery offer is no longer waiting for your response."},409);
+          await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='accepted',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(requestId,account.id).run();
+          await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assignment_accepted','')").bind(requestId,membership.partner_id,account.id).run();
+          return respond({ok:true,message:"Delivery accepted. You can now collect the parcel."});
+        }
+        if(action==="decline_assignment"){
+          if(row.assignment_status!=="offered")return respond({error:"Only a new offer can be declined."},409);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='declined',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(requestId,account.id),
+            env.DB.prepare("DELETE FROM delivery_request_assignments WHERE request_id=? AND delivery_person_account_id=?").bind(requestId,account.id),
+            env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assignment_declined','')").bind(requestId,membership.partner_id,account.id)
+          ]);
+          const next=await autoAssignDelivery(env,membership.partner_id,requestId,account.id);
+          return respond({ok:true,dispatch:next,message:next.assigned?"Offer declined. The next eligible delivery person has been notified.":"Offer declined. No other eligible delivery person is online; the partner can assign someone manually."});
+        }
+        if(row.assignment_status==="offered")return respond({error:"Accept this delivery offer before updating its delivery status."},409);
         const next={accepted:"pickup_completed",pickup_completed:"out_for_delivery",out_for_delivery:"delivered"};
         if(next[row.status]!==action)return respond({error:"This delivery cannot move to that status. Refresh your assigned deliveries."},409);
         if(action==="delivered"){
