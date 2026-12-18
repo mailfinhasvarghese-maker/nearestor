@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173C69"><title>Switch account · Nearestor</title>
+<style>
+:root{--navy:#173C69;--teal:#20B486;--ink:#19324d;--muted:#64748b;--line:#dce5ee}
+*{box-sizing:border-box}body{margin:0;background:#f5f8fb;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:white;border-bottom:1px solid var(--line);padding:16px 0}.wrap{width:min(920px,calc(100% - 28px));margin:auto}.brand{font-size:20px;font-weight:850;color:var(--navy)}
+main{padding:30px 0}.muted{color:var(--muted);font-size:13px}.profiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:20px}
+.profile{display:block;background:white;border:1px solid var(--line);border-radius:14px;padding:18px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}.profile:hover{border-color:var(--teal);transform:translateY(-2px)}.profile strong{display:block;color:var(--navy);font-size:17px}.profile span{display:block;color:var(--muted);font-size:12px;margin-top:7px}.status{padding:12px;border-radius:10px;background:white;border:1px solid var(--line)}
+button{border:1px solid var(--line);background:white;border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer}
+</style></head><body><header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="brand">Nearestor · Account switcher</div><button id="signOut">Sign out</button></div></header>
+<main class="wrap"><h1>Choose an account type</h1><p class="muted" id="identity">Loading your linked account types…</p><div id="status" class="status">Loading…</div><div id="profiles" class="profiles"></div></main>
+<script>
+const API="https://api.nearestor.com",token=localStorage.getItem("nattukaar_token")||"",status=document.getElementById("status"),profiles=document.getElementById("profiles");
+if(!token){location.replace("/?return_to=%2Faccount-switch.html");}
+document.getElementById("signOut").addEventListener("click",async()=>{try{await fetch(API+"/api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+token}});}catch(_){}localStorage.removeItem("nattukaar_token");location.replace("/");});
+(async()=>{
+ try{
+  const response=await fetch(API+"/api/account/profiles",{headers:{Authorization:"Bearer "+token}});
+  const data=await response.json();if(!response.ok)throw Error(data.error||"Could not load your account types.");
+  document.getElementById("identity").textContent="Signed in as "+(localStorage.getItem("nearestor_account_email")||"your Nearestor account")+". Choose where you want to go.";
+  const items=data.profiles||[];
+  profiles.innerHTML=items.map(p=>'<a class="profile" href="'+String(p.url).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"><strong>'+String(p.label).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))+'</strong><span>Open this workspace</span></a>').join("");
+  status.textContent=items.length?"Your account types are ready.":"No linked account types were found.";
+ }catch(error){status.textContent=error.message;if(/sign in/i.test(error.message))setTimeout(()=>location.replace("/"),900);}
+})();
+</script></body></html>
