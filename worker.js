@@ -404,9 +404,11 @@ export default {
         const memberships=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name").bind(account.id).all();
         for(const membership of memberships.results||[]){
           if(membership.role==="delivery_person")profiles.push({type:"delivery_person",label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
-          else {
+          else if(["owner","manager"].includes(membership.role)) {
             profiles.push({type:"delivery_partner",label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
-            if(["owner","manager","dispatcher"].includes(membership.role))profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+            profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          } else if(membership.role==="dispatcher") {
+            profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
           }
         }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
