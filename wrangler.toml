@@ -34,3 +34,17 @@ bucket_name = "nattukaar-provider-images"
 # Optional: extra browser origins allowed to call this API (comma-separated).
 # [vars]
 # ALLOWED_ORIGINS = "https://www.example.com"
+
+
+# Dedicated test API Worker. Deploy with: wrangler deploy --env test
+# This environment intentionally binds only the isolated test D1 database.
+# Add any required secrets to this Worker separately in Cloudflare Dashboard.
+[env.test]
+name = "nearestor-test-api"
+workers_dev = true
+
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "nearestor-test-db"
+database_id = "6472047d-39d5-4694-8609-d0206524ef00"
+migrations_dir = "migrations"
