@@ -17,7 +17,7 @@ document.getElementById("signOut").addEventListener("click",async()=>{try{await 
  try{
   const response=await fetch(API+"/api/account/profiles",{headers:{Authorization:"Bearer "+token}});
   const data=await response.json();if(!response.ok)throw Error(data.error||"Could not load your account types.");
-  document.getElementById("identity").textContent="Signed in as "+(localStorage.getItem("nearestor_account_email")||"your Nearestor account")+". Choose where you want to go.";
+  document.getElementById("identity").textContent="Signed in as "+(data.account?.display_name||data.account?.email||"your Nearestor account")+" · "+(data.account?.email||"")+" . Choose where you want to go.";
   const items=data.profiles||[];
   profiles.innerHTML=items.map(p=>'<a class="profile" href="'+String(p.url).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"><strong>'+String(p.label).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))+'</strong><span>Open this workspace</span></a>').join("");
   status.textContent=items.length?"Your account types are ready.":"No linked account types were found.";
