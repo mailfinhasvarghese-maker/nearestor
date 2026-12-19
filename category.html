@@ -1645,7 +1645,7 @@ const $ = id => document.getElementById(id);
   };
   roots.forEach(add);
  });
- const cardsData=entries.map(({item,group})=>({slug:item.slug,parent:group.slug,title:label(item),icon:({
+ const cardsData=entries.map(({item,group})=>({slug:item.slug,parent:group.slug,title:(!ml&&!hi?({"service-repair":"Service / Repair","labour-skilled-workers":"Labours & Skilled Workers","labours-skilled-workers":"Labours & Skilled Workers"}[String(item.slug||"").toLowerCase()]||label(item)):label(item)),icon:({
   "auto-rickshaw":"🛺","item-equipment-rentals":"🚜","service-repair":"🛠️","labour-skilled-workers":"🧰","events-entertainment":"🎪","taxi-transportation":"🚕"
  })[String(item.slug||"").toLowerCase()]||group.icon}));
  cards.innerHTML="";
@@ -2851,7 +2851,7 @@ initProviderMap();
      const requestedSubcategory=params.get('subcategory')||'';
      if(requestedCategory&&$('catFilter')&&[...$('catFilter').options].some(option=>option.value===requestedCategory))$('catFilter').value=requestedCategory;
      const selected=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase())||serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedCategory.toLowerCase());
-     const title=selected?(document.documentElement.lang==='ml'?(selected.name_ml||selected.name):document.documentElement.lang==='hi'?(selected.name_hi||selected.name):selected.name):'Local service providers';
+     const selectedSlug=String(selected?.slug||'').toLowerCase();const englishTitle=({'service-repair':'Service / Repair','labour-skilled-workers':'Labours & Skilled Workers','labours-skilled-workers':'Labours & Skilled Workers'}[selectedSlug]||selected?.name||'Local service providers');const title=selected?(document.documentElement.lang==='ml'?(selected.name_ml||selected.name):document.documentElement.lang==='hi'?(selected.name_hi||selected.name):englishTitle):'Local service providers';
      $('categoryPageTitle').textContent=title+' near you';
      document.title=title+' Near You | Nearestor';
      $('categoryPageDescription').textContent='Browse active '+title.toLowerCase()+' providers near your location. Allow location access to sort and filter nearby results.';
