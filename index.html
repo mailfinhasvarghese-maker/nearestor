@@ -1709,8 +1709,10 @@ function render() {
   const c = $('catFilter').value;
   const l = $('locFilter').value;
   const k = $('keyword').value.trim().toLowerCase();
+  const requestedSubcategory = new URLSearchParams(location.search).get('subcategory') || '';
 
   const list = data.filter(p =>
+    (!requestedSubcategory || p.subcategorySlug === requestedSubcategory) &&
     (c === 'all' || p.categorySlug === c) &&
     (l === 'all' || p.location.toLowerCase().includes(l.toLowerCase()) || (p.town||'').toLowerCase().includes(l.toLowerCase())) &&
     (!k || [p.name, p.category, p.service, p.location, p.town, p.desc, p.tags].join(' ').toLowerCase().includes(k)) &&
@@ -1773,13 +1775,10 @@ async function loadProviders() {
   $('providerGrid').innerHTML = '<div class="empty">Loading provider listings…</div>';
 
   try {
-    const providerUrl = new URL('https://api.nearestor.com/api/providers');
-    const deepLinkParams = new URLSearchParams(location.search);
-    const deepCategory = deepLinkParams.get('category');
-    const deepSubcategory = deepLinkParams.get('subcategory');
-    if (deepCategory) providerUrl.searchParams.set('category', deepCategory);
-    if (deepSubcategory) providerUrl.searchParams.set('subcategory', deepSubcategory);
-    const response = await fetch(providerUrl.toString(), { cache: 'no-store' });
+    const response = await fetch(
+      'https://api.nearestor.com/api/providers',
+      { cache: 'no-store' }
+    );
     const responseText = await response.text();
     let result;
     try {
@@ -1820,6 +1819,7 @@ async function loadProviders() {
     name: p.business_name || 'Local provider',
     category,
     categorySlug: slug,
+    subcategorySlug: String(p.subcategory_slug || '').toLowerCase(),
     service: [p.category_name,p.subcategory_name].filter(Boolean).join(' · ') || 'Local service',
     location: p.district || 'Kerala',
     town: p.town || '',
