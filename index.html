@@ -2029,6 +2029,7 @@ async function openAccount(){
     }).join(''):'<p>No direct bookings yet.</p>';
     if(currentAccount.role==='provider') $('accountContent').insertAdjacentHTML('afterbegin','<p><a class="btn primary" href="/provider-dashboard.html">Open provider dashboard</a></p>');
     try{const dr=await fetch('https://api.nearestor.com/api/delivery/me',{headers:authHeaders()});if(dr.ok){const dm=await dr.json();if(['owner','manager'].includes(dm.delivery_access.role))$('accountContent').insertAdjacentHTML('afterbegin','<p><a class="btn primary" href="/delivery-partner-login.html">Open delivery partner workspace · '+esc(dm.delivery_access.company_name)+'</a></p>');}}catch(error){console.warn('Delivery workspace check skipped:',error);}
+    $('accountContent').insertAdjacentHTML('afterbegin','<section style="border:1px solid var(--line);border-radius:14px;padding:15px;margin:12px 0;background:#F7FAF9"><strong>Delivery history &amp; tracking</strong><p style="font-size:12px;margin:6px 0 12px">View current deliveries, previous delivery statuses, completed orders and rejected requests.</p><a class="btn primary" href="/my-deliveries.html">View my deliveries</a></section>');
     if(true){
       const sr=await fetch('https://api.nearestor.com/api/customer/service-requests',{headers:authHeaders()});
       const sd=await sr.json();if(!sr.ok)throw Error(sd.error||'Could not load service requests.');
