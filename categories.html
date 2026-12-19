@@ -34,7 +34,7 @@ async function load(){
    });
    const unique=entries.filter((entry,index)=>entries.findIndex(other=>other.item.id===entry.item.id)===index);
    const cards=unique.length?unique.map(({item,root,sub})=>{
-    const target='/?category='+encodeURIComponent(def.slug)+(sub?'&subcategory='+encodeURIComponent(item.slug):'');
+    const target='/category.html?category='+encodeURIComponent(def.slug)+'&subcategory='+encodeURIComponent(item.slug);
     return '<a class="item" href="'+target+'"><span class="icon">'+iconFor(item,def.icon)+'</span><span><strong>'+esc(categoryName(item))+'</strong><small>'+(sub?'Explore this service nearby':'Browse providers in this category')+'</small></span></a>';
    }).join(''):'<a class="item" href="/?category='+encodeURIComponent(def.slug)+'"><span class="icon">'+def.icon+'</span><span><strong>'+esc(categoryName(heading))+'</strong><small>Explore nearby providers</small></span></a>';
    return '<section class="group"><div class="group-head"><h2>'+esc(categoryName(heading))+'</h2><span class="count">'+unique.length+' categories</span></div><div class="grid">'+cards+'</div></section>';
