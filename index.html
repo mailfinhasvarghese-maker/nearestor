@@ -944,7 +944,7 @@ body{background:#f8fafc;color:var(--ink);-webkit-font-smoothing:antialiased}
 .nav{background:rgba(255,255,255,.96);border-bottom:1px solid #e9eef3;box-shadow:0 3px 18px rgba(23,60,105,.045);backdrop-filter:blur(14px)}
 .nav-inner{gap:clamp(10px,1.5vw,22px);min-height:78px}
 .brand{flex:0 0 auto;min-width:0}
-.brand-logo{display:block;width:clamp(128px,13vw,168px);height:auto;max-height:62px;object-fit:contain}
+.brand-mark{display:block;flex:0 0 36px;width:36px;height:36px}.brand-wordmark{color:#173C69;font-size:22px;font-weight:850;letter-spacing:-.045em;line-height:1}
 .nav .links{gap:clamp(8px,1.2vw,18px);align-items:center}
 .top-page-link{font-size:13px!important;color:#33475b!important;padding:9px 3px!important}
 .top-page-link:hover{color:var(--g)!important}
@@ -986,12 +986,12 @@ body{background:#f8fafc;color:var(--ink);-webkit-font-smoothing:antialiased}
 .mobile-bottom-nav button{color:#758395!important;font-weight:650!important}
 .mobile-bottom-nav button.active{color:#138365!important}
 .mobile-bottom-nav button.active svg{stroke:#138365!important}
-@media(max-width:900px){.nav-inner{gap:10px}.nav .links{gap:8px}.top-page-link{font-size:12px!important}.brand-logo{width:132px}}
+@media(max-width:900px){.nav-inner{gap:10px}.nav .links{gap:8px}.top-page-link{font-size:12px!important}.brand-mark{width:32px;height:32px;flex-basis:32px}.brand-wordmark{font-size:20px}}
 @media(max-width:760px){
  body{padding-bottom:calc(70px + env(safe-area-inset-bottom))}
  .nav-inner{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "search search";gap:9px 12px!important;padding:10px 0 11px!important;min-height:0!important}
  .nav-inner>.brand{grid-area:brand;display:flex;align-items:center;min-width:0;width:auto!important}
- .brand-logo{width:132px;height:auto;max-height:43px}
+ .brand-mark{width:34px;height:34px;flex-basis:34px}.brand-wordmark{font-size:20px}
  .nav-inner>.header-search-wrap{grid-area:search;width:100%!important;min-width:0!important;max-width:none!important}
  .nav-inner>.links{grid-area:actions;display:flex!important;justify-content:flex-end;gap:7px!important;min-width:0}
  .nav .links .top-page-link{display:none!important}
@@ -1006,7 +1006,7 @@ body{background:#f8fafc;color:var(--ink);-webkit-font-smoothing:antialiased}
  .header-search .voice-search-toggle{flex-basis:34px!important;width:34px!important;height:34px!important}
  .nav.is-scrolled .nav-inner{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "search search";gap:7px 10px!important;padding:7px 0 8px!important}
  .nav.is-scrolled .nav-inner>.brand{width:auto!important;order:initial!important}
- .nav.is-scrolled .brand-logo{width:112px;max-height:36px}
+ .nav.is-scrolled .brand-mark{width:30px;height:30px;flex-basis:30px}.nav.is-scrolled .brand-wordmark{font-size:18px}
  .nav.is-scrolled .nav-inner>.header-search-wrap{width:100%!important;order:initial!important}
  .nav.is-scrolled .header-search-wrap .header-search{min-height:42px!important}
  .nav.is-scrolled .header-search .voice-search-toggle{display:flex!important}
@@ -1036,7 +1036,7 @@ body{background:#f8fafc;color:var(--ink);-webkit-font-smoothing:antialiased}
  .mobile-bottom-nav button{gap:4px!important;font-size:10px!important}
  .mobile-bottom-nav svg{width:20px!important;height:20px!important}
 }
-@media(max-width:380px){.brand-logo{width:116px}.guest-language-control>button{padding:6px 7px!important}.auth-open-btn{padding:6px 8px!important}.header-search .ai-search-label{display:none!important}#categoryCards .category{min-height:104px}}
+@media(max-width:380px){.brand-mark{width:30px;height:30px;flex-basis:30px}.brand-wordmark{font-size:18px}.guest-language-control>button{padding:6px 7px!important}.auth-open-btn{padding:6px 8px!important}.header-search .ai-search-label{display:none!important}#categoryCards .category{min-height:104px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#categoryCards .category,.provider-card{transition:none!important}}
 </style>
 
@@ -1109,7 +1109,8 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="/" aria-label="Nearestor — Services Nearby, Always">
-      <img class="brand-logo" src="/assets/nearestor-logo.webp" alt="Nearestor — Services Nearby, Always" width="160" height="80" fetchpriority="high">
+      <svg class="brand-mark" viewBox="0 0 40 40" role="img" aria-label="Nearestor"><path d="M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z" fill="#20B486"/><path d="M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z" fill="#fff"/></svg>
+      <span class="brand-wordmark">Nearestor</span>
     </a>
     <button class="btn outline search-locally-btn" id="searchLocallyBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Search Locally</span></button>
     <div class="header-search-wrap">
@@ -1960,7 +1961,7 @@ async function loadProviders() {
     town: p.town || '',
     address: p.address || '',
     price: 'Quote on request',
-    desc: p.description || 'Contact this provider to discuss the service you need.',
+    desc: !p.description || /^test+$/i.test(String(p.description).trim()) ? 'Local transport provider listed on Nearestor.' : p.description,
     tags: [
       p.business_name,
       p.category_name,
