@@ -1109,7 +1109,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="/" aria-label="Nearestor — Services Nearby, Always">
-      <img class="brand-logo" src="/assets/nearestor-logo.svg" alt="Nearestor — Services Nearby, Always" width="180" height="103" fetchpriority="high">
+      <img class="brand-logo" src="/assets/nearestor-logo.webp" alt="Nearestor — Services Nearby, Always" width="160" height="80" fetchpriority="high">
     </a>
     <button class="btn outline search-locally-btn" id="searchLocallyBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Search Locally</span></button>
     <div class="header-search-wrap">
@@ -1617,7 +1617,8 @@ const $ = id => document.getElementById(id);
  function renderCategoryLanguage(){
  if(!Array.isArray(serviceCategories)||!serviceCategories.length)return;
  const ml=currentLanguage==="ml",hi=currentLanguage==="hi",filter=$('catFilter'),cards=$('categoryCards');
- const mainCategories=serviceCategories.filter(c=>!c.parent_id);
+ const homepageCategorySlugs=new Set(["transport","labours-skilled-workers","home-services","events-entertainment"]);
+ const mainCategories=serviceCategories.filter(c=>!c.parent_id&&homepageCategorySlugs.has(String(c.slug||"").toLowerCase()));
  const name=c=>ml?(c.name_ml||c.name):hi?(c.name_hi||c.name):c.name;
  const all=ml?"എല്ലാ സേവനങ്ങളും":hi?"सभी सेवाएँ":"All services";
  if(filter){
@@ -1723,7 +1724,7 @@ function renderMap(){
  else if(located.length){providerMap.fitBounds(located.map(p=>[p.latitude,p.longitude]),{padding:[25,25],maxZoom:12});}
  else{providerMap.setView(customerLocation?[customerLocation.lat,customerLocation.lng]:[10.35,76.25],customerLocation?11:7);}}
  const count=$("mapProviderCount"),cards=$("mapProviderCards");
- if(count)count.textContent=matching.length+" found";
+ if(count)count.textContent=located.length+" mapped";
  if(cards){
    cards.innerHTML="";
    const shown=matching.slice(0,8);
@@ -1920,22 +1921,27 @@ async function loadProviders() {
       Other: '📍'
     };
 
-    data.splice(0, data.length, ...(result.providers || []).map(p => {
+    data.splice(0, data.length, ...(result.providers || []).filter(p => !/^test(?:\s|$)/i.test(String(p.business_name||"").trim())).map(p => {
   const slug = String(p.category_slug || '').toLowerCase();
 
   const category =
-    slug === 'taxi-transportation' ? 'Taxi' :
-    slug === 'item-equipment-rentals' ? 'Rentals' :
-    slug === 'labour-skilled-workers' ? 'Workers' :
-    slug === 'home-business-services' ? 'Home services' :
+    ['test-main','taxi-transportation','auto-rickshaw','item-equipment-rentals'].includes(slug) ? 'Transport' :
+    ['labour-skilled-workers','labours-skilled-workers'].includes(slug) ? 'Labours & Skilled workers' :
+    ['service-repair','home-business-services','home-services'].includes(slug) ? 'Home Services' :
+    slug === 'events-entertainment' ? 'Events & Entertainment' :
     (p.category_name || 'Other');
+  const categorySlug =
+    ['test-main','taxi-transportation','auto-rickshaw','item-equipment-rentals'].includes(slug) ? 'transport' :
+    ['labour-skilled-workers','labours-skilled-workers'].includes(slug) ? 'labours-skilled-workers' :
+    ['service-repair','home-business-services','home-services'].includes(slug) ? 'home-services' :
+    slug === 'events-entertainment' ? 'events-entertainment' : slug;
 
   return {
     id: Number(p.id),
     images: (p.images || []).slice(0,5).map(img => ({id:Number(img.id),url:'https://api.nearestor.com'+img.url})),
     name: p.business_name || 'Local provider',
     category,
-    categorySlug: slug,
+    categorySlug,
     subcategorySlug: String(p.subcategory_slug || '').toLowerCase(),
     service: [p.category_name,p.subcategory_name].filter(Boolean).join(' · ') || 'Local service',
     location: p.district || 'Kerala',
