@@ -2050,7 +2050,6 @@ async function openAccount(){
     const profileResponse=await fetch('https://nearestor-test-api.abmg-events.workers.dev/api/account/profiles',{headers:authHeaders()});
     const profileData=await profileResponse.json();if(!profileResponse.ok)throw Error(profileData.error||'Could not load account types.');
     const profiles=profileData.profiles||[];
-    $('accountContent').insertAdjacentHTML('afterbegin','<p style="margin:0 0 14px"><a class="btn soft" href="/delivery-login.html">Open Nearestor Delivery login</a></p>');
     if(profiles.length>1){
       const options=profiles.map((profile,index)=>'<option value="'+index+'">'+esc(profile.label)+'</option>').join('');
       $('accountContent').insertAdjacentHTML('afterbegin','<section style="border:1px solid var(--line);border-radius:12px;padding:13px;margin:0 0 16px;background:#f7fafc"><h3 style="margin:0 0 8px">Switch account type</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="accountProfileSelect" style="flex:1;min-width:190px;padding:10px;border:1px solid var(--line);border-radius:8px;background:white">'+options+'</select><button type="button" class="btn primary" id="accountProfileSwitch">Open</button></div><p style="font-size:12px;margin:8px 0 0;color:var(--muted)">Only account types linked to this email are shown.</p></section>');
