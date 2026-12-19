@@ -1828,6 +1828,7 @@ function applySmartNearbySearch(raw){
 }
 
 function render() {
+  if(window.NEARESTOR_CATEGORY_PAGE&&!window.NEARESTOR_PROVIDERS_LOADED)return;
   const c = $('catFilter').value;
   const l = $('locFilter').value;
   const k = $('keyword').value.trim().toLowerCase();
@@ -1991,9 +1992,11 @@ async function loadProviders() {
 }));
 
     data.forEach(p=>{p.distanceKm=customerLocation&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)?distanceKm(customerLocation,{lat:p.latitude,lng:p.longitude}):null;});
+    window.NEARESTOR_PROVIDERS_LOADED=true;
     render();
     initProviderMap();
   } catch (error) {
+    window.NEARESTOR_PROVIDERS_LOADED=true;
     $('summary').textContent = 'Provider listings could not be loaded.';
     $('providerGrid').innerHTML =
       '<div class="empty"><strong>Could not load providers.</strong><p>' + esc(error && error.message ? error.message : 'Network request failed.') + '</p><button type="button" class="btn outline" id="retryProviderLoad">Try again</button></div>';
