@@ -9,6 +9,37 @@
 const API='https://api.nearestor.com';const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lang=()=>{try{return localStorage.getItem('nearestor-language')||sessionStorage.getItem('nattukaar-guest-language')||'en'}catch(e){return'en'}};
 function categoryName(c){const l=lang();return l==='ml'?(c.name_ml||c.name):l==='hi'?(c.name_hi||c.name):c.name}
-async function load(){const host=document.getElementById('catalog');try{const r=await fetch(API+'/api/categories',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not load categories');const all=d.categories||[];const parents=all.filter(c=>!c.parent_id);if(!parents.length){host.innerHTML='<div class="empty">No categories are available yet.</div>';return}host.innerHTML=parents.map(p=>{const children=all.filter(c=>Number(c.parent_id)===Number(p.id));const cards=(children.length?children:[p]).map(c=>'<a class="item" href="/?category='+encodeURIComponent(p.slug)+(children.length?'&subcategory='+encodeURIComponent(c.slug):'')+'"><span class="icon">'+(esc((c.icon&&String(c.icon).length<8&&!String(c.icon).startsWith('http'))?c.icon:({taxi:'🚕',transport:'🚕',labour:'🧰',worker:'🧰',home:'🏠',service:'🛠️',event:'🎪',restaurant:'🍽️',grocery:'🛒',supermarket:'🛒',cafe:'☕',bakery:'🥐',rental:'🔧'}[String(c.slug||'').toLowerCase().split('-')[0]]||'✦')))+'</span><span><strong>'+esc(categoryName(c))+'</strong><small>Explore nearby providers</small></span></a>').join('');return '<section class="group"><div class="group-head"><h2>'+esc(categoryName(p))+'</h2><span class="count">'+(children.length||1)+' subcategories</span></div><div class="grid">'+cards+'</div></section>'}).join('')}catch(e){host.innerHTML='<div class="empty">'+esc(e.message)+' <button onclick="load()">Try again</button></div>'}}
+async function load(){
+ const host=document.getElementById('catalog');
+ try{
+  const r=await fetch(API+'/api/categories',{cache:'no-store'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||'Could not load categories');
+  const all=(d.categories||[]).filter(c=>!String(c.slug||'').includes('test')&&!String(c.name||'').toLowerCase().includes('test'));
+  const definitions=[
+   {slug:'transport',members:['test-main','item-equipment-rentals','auto-rickshaw'],icon:'🚕'},
+   {slug:'labours-skilled-workers',members:['labour-skilled-workers'],icon:'🧰'},
+   {slug:'home-services',members:['service-repair'],icon:'🏠'},
+   {slug:'events-entertainment',members:['events-entertainment'],icon:'🎪'}
+  ];
+  const iconFor=(item,fallback)=>({ 'hire-a-driver':'🚘','painter':'🖌️','mobile-phone-repair':'📱','item-equipment-rentals':'🧰','auto-rickshaw':'🛺' }[String(item.slug||'').toLowerCase()]||fallback);
+  host.innerHTML=definitions.map(def=>{
+   const heading=all.find(c=>c.slug===def.slug);
+   if(!heading)return '';
+   const roots=def.members.map(slug=>all.find(c=>c.slug===slug)).filter(Boolean);
+   const entries=[];
+   roots.forEach(root=>{
+    entries.push({item:root,root,sub:false});
+    all.filter(child=>Number(child.parent_id)===Number(root.id)).forEach(child=>entries.push({item:child,root,sub:true}));
+   });
+   const unique=entries.filter((entry,index)=>entries.findIndex(other=>other.item.id===entry.item.id)===index);
+   const cards=unique.length?unique.map(({item,root,sub})=>{
+    const target='/ ?'.replace(' ','')+'category='+encodeURIComponent(def.slug)+(sub?'&subcategory='+encodeURIComponent(item.slug):'');
+    return '<a class="item" href="'+target+'"><span class="icon">'+iconFor(item,def.icon)+'</span><span><strong>'+esc(categoryName(item))+'</strong><small>'+(sub?'Explore this service nearby':'Browse providers in this category')+'</small></span></a>';
+   }).join(''):'<a class="item" href="/?category='+encodeURIComponent(def.slug)+'"><span class="icon">'+def.icon+'</span><span><strong>'+esc(categoryName(heading))+'</strong><small>Explore nearby providers</small></span></a>';
+   return '<section class="group"><div class="group-head"><h2>'+esc(categoryName(heading))+'</h2><span class="count">'+unique.length+' categories</span></div><div class="grid">'+cards+'</div></section>';
+  }).join('');
+ }catch(e){host.innerHTML='<div class="empty">'+esc(e.message)+' <button onclick="load()">Try again</button></div>'}
+}
 load();
 </script></body></html>
