@@ -1042,7 +1042,24 @@ export default {
         if(!offer)return respond({error:"That delivery partner is no longer available for these locations or parcel details. Please refresh the quotes."},409);
         const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(account.id,partnerId,fields.pickup_address,Number(body.pickup_lat),Number(body.pickup_lng),quote.pickup_panchayat_id,fields.dropoff_address,Number(body.dropoff_lat),Number(body.dropoff_lng),quote.dropoff_panchayat_id,fields.sender_name,fields.sender_phone,fields.recipient_name,fields.recipient_phone,quote.category,quote.weight_kg,quote.fragile?1:0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr).run();
-        return respond({ok:true,request_id:result.meta.last_row_id,partner:offer,status:"requested",message:"Your delivery request has been sent. The delivery partner will review it."},201);
+        const requestId=result.meta.last_row_id;
+        const dispatchSetting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(partnerId).first();
+        const automaticMode=!dispatchSetting||Number(dispatchSetting.enabled)===1;
+        let status="requested",dispatch=null;
+        if(automaticMode){
+          const accepted=await env.DB.prepare("UPDATE delivery_requests SET status='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(requestId,partnerId).run();
+          if(accepted.meta.changes){
+            status="accepted";
+            await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'accepted',?)").bind(requestId,partnerId,account.id,"Automatically accepted by the partner's automatic dispatch setting.").run();
+            dispatch=await autoAssignDelivery(env,partnerId,requestId,account.id);
+          }
+        }
+        const message=status==="requested"
+          ?"Your delivery request has been sent. The delivery partner will review and accept it."
+          :dispatch?.assigned
+            ?"Your delivery request was automatically accepted and offered to an available delivery person."
+            :"Your delivery request was automatically accepted. We are waiting for an eligible delivery person to become available.";
+        return respond({ok:true,request_id:requestId,partner:offer,status,dispatch,message},201);
       }
 
 
