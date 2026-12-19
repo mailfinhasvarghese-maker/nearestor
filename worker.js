@@ -1210,6 +1210,26 @@ export default {
         return respond({ok:true,status:action,message:action==="pickup_completed"?"Pickup completed.":action==="out_for_delivery"?"Delivery is now out for delivery.":"OTP verified. Delivery marked as delivered."});
       }
 
+      if (path === "/api/delivery/my-requests/cancel" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        if(!["customer","provider"].includes(account.role))return respond({error:"Only the customer who placed this delivery can cancel it."},403);
+        const body=await request.json(),requestId=Number.parseInt(body.request_id,10);
+        if(!Number.isInteger(requestId)||requestId<1)return respond({error:"Choose a valid delivery request."},400);
+        const row=await env.DB.prepare("SELECT id,partner_id,status FROM delivery_requests WHERE id=? AND customer_account_id=?").bind(requestId,account.id).first();
+        if(!row)return respond({error:"Delivery request not found."},404);
+        if(!["requested","accepted"].includes(row.status))return respond({error:"This delivery can no longer be cancelled online. Please contact the delivery partner for assistance."},409);
+        const updated=await env.DB.prepare("UPDATE delivery_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=? AND status IN ('requested','accepted')").bind(requestId,account.id).run();
+        if(!updated.meta.changes)return respond({error:"The delivery status changed before cancellation. Refresh and try again."},409);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='cancelled',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND status IN ('offered','accepted')").bind(requestId),
+          env.DB.prepare("DELETE FROM delivery_request_assignments WHERE request_id=?").bind(requestId),
+          env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId),
+          env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'cancelled','Cancelled by customer before pickup.')").bind(requestId,row.partner_id,account.id)
+        ]);
+        return respond({ok:true,status:"cancelled",message:"Your delivery request has been cancelled."});
+      }
+
       if (path === "/api/delivery/my-requests" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
