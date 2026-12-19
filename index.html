@@ -1722,7 +1722,7 @@ function renderMap(){
  providerMarkers.clearLayers();
  const c=$("catFilter").value,l=$("locFilter").value,k=$("keyword").value.trim().toLowerCase();
  const requestedSubcategory=new URLSearchParams(location.search).get("subcategory")||"";
- const matching=data.filter(p=>(!requestedSubcategory||p.subcategorySlug===requestedSubcategory)&&(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
+ const matching=data.filter(p=>(!requestedSubcategory||p.subcategorySlug===requestedSubcategory||p.sourceCategorySlug===requestedSubcategory)&&(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
  const located=matching.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
  located.forEach(p=>{
    const popup=document.createElement("div");
@@ -1956,6 +1956,7 @@ async function loadProviders() {
     category,
     categorySlug,
     subcategorySlug: String(p.subcategory_slug || '').toLowerCase(),
+    sourceCategorySlug: slug,
     service: [p.category_name,p.subcategory_name].filter(Boolean).join(' · ') || 'Local service',
     location: p.district || 'Kerala',
     town: p.town || '',
