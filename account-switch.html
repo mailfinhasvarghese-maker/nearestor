@@ -10,7 +10,7 @@ button{border:1px solid var(--line);background:white;border-radius:9px;padding:9
 </style></head><body><header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="brand">Nearestor · Marketplace accounts</div><button id="signOut">Sign out</button></div></header>
 <main class="wrap"><h1>Choose your marketplace profile</h1><p class="muted" id="identity">Loading your linked account types…</p><div id="status" class="status">Loading…</div><div id="profiles" class="profiles"></div></main>
 <script>
-const API="https://api.nearestor.com",token=localStorage.getItem("nattukaar_token")||"",status=document.getElementById("status"),profiles=document.getElementById("profiles");
+const API="https://nearestor-test-api.abmg-events.workers.dev",token=localStorage.getItem("nattukaar_token")||"",status=document.getElementById("status"),profiles=document.getElementById("profiles");
 if(!token){location.replace("/?return_to=%2Faccount-switch.html");}
 document.getElementById("signOut").addEventListener("click",async()=>{try{await fetch(API+"/api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+token}});}catch(_){}localStorage.removeItem("nattukaar_token");location.replace("/");});
 (async()=>{
