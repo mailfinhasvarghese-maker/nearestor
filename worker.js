@@ -1400,6 +1400,7 @@ export default {
 
         const district = url.searchParams.get("district");
         const category = url.searchParams.get("category");
+        const subcategory = url.searchParams.get("subcategory");
         const search = url.searchParams.get("q");
 
         if (district) {
@@ -1412,6 +1413,12 @@ export default {
             "(LOWER(c.slug) = LOWER(?) OR LOWER(c.name) = LOWER(?))"
           );
           values.push(category, category);
+        }
+        if (subcategory) {
+          conditions.push(
+            "(LOWER(sc.slug) = LOWER(?) OR LOWER(sc.name) = LOWER(?))"
+          );
+          values.push(subcategory, subcategory);
         }
 
         if (search) {
