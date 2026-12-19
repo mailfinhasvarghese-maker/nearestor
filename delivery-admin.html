@@ -12,7 +12,7 @@
 <section id="coverage" class="panel hidden"><h2>Assign Panchayat coverage</h2><p class="muted">A partner must cover both pickup and destination Panchayats for a quote to be offered.</p><form id="coverageForm"><div class="grid"><div class="field"><label>Delivery partner *</label><select name="partner_id" id="coveragePartner" required></select></div><div class="field"><label>Panchayat *</label><select name="panchayat_id" id="coverageArea" required></select></div><div class="field"><label>Coverage status</label><select name="active"><option value="true">Active</option><option value="false">Inactive</option></select></div></div><div class="actions"><button class="btn primary">Save coverage</button></div></form><div id="coverageStatus" class="status"></div><div id="coverageList"></div></section>
 </div></main>
 <script>
-const API='https://api.nearestor.com',$=id=>document.getElementById(id);let token=localStorage.getItem('nattukaar_token')||'',account=null,permissions=[],areas=[],partners=[];
+const API='https://nearestor-test-api.abmg-events.workers.dev',$=id=>document.getElementById(id);let token=localStorage.getItem('nattukaar_token')||'',account=null,permissions=[],areas=[],partners=[];
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function say(id,msg,ok=false){$(id).textContent=msg;$(id).className='status '+(ok?'ok':'err');}
 function headers(extra={}){return {...extra,Authorization:'Bearer '+token};}
