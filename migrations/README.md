@@ -1,82 +1,92 @@
 # Nearestor D1 migrations
 
-Nearestor uses Cloudflare D1's native, ordered SQL migration system. Migration
-files are stored in this directory and are applied explicitly, outside normal
-Worker request handling.
+Nearestor stores ordered SQL migration files in this directory. Production migration
+history requires special handling because the production database predates the
+current Wrangler migration workflow.
 
-## Current state
+## Verified production state (2026-12-19)
 
-- `0001_baseline_marker.sql` is an intentional no-op. It establishes the
-  migration-history boundary without changing any existing tables or records.
-- `0002_baseline_production_schema.sql` is the production schema exported
-  schema-only on 2026-12-16 and written with `IF NOT EXISTS`, so it is a no-op on
-  production. Apply it to a **fresh non-production** database before its first
-  request so the database matches production (the Worker's bootstrap omits some
-  production constraints). See `docs/SCHEMA_REVIEW.md` for the comparison, a bug
-  this exposed, and the proposed legacy-table cleanup.
-- The Worker no longer contains the legacy `ensureSchema()` / `runSchema()`
-  bootstrap: it never creates or alters tables while serving requests. **Every
-  new database (preview, test, local or fresh production) must have these
-  migrations applied before the Worker is used with it.** On the existing
-  production database this changes nothing, because the bootstrap was a no-op
-  there (verified: production's schema already contains every table, column and
-  index the bootstrap defined).
-- `0003_drop_legacy_tables.sql` drops four unused legacy tables. It was run on
-  production on 2026-12-17 after a backup of their only data
-  (`docs/backups/`), with the owner's explicit approval. It is a no-op wherever the
-  tables are already gone.
-- `0004_add_business_and_category_foundation.sql` adds optional business profiles, branch mappings, business members, category translations and category aliases. It creates new tables only; it does not backfill existing listings or modify existing records. It is not yet applied to production. See `docs/ADDITIVE_MARKETPLACE_FOUNDATION.md`.
-- `0005_password_reset_tokens.sql` adds a dedicated table for hashed, one-time password-reset tokens. It does not modify existing accounts or sessions. It must be applied before enabling the password-reset endpoints.
-- Apart from `0003` above, no structural production D1 migration has been run. Any further production migration needs a verified backup and a separate rollout decision.
+Production database: `kerala-marketplace-db`.
 
-## Required sequence before structural migrations
+- The production database has **no `d1_migrations` table**. Wrangler therefore
+  cannot safely infer which historical files have already been applied.
+- Migration `0003_drop_legacy_tables.sql` was applied to production on
+  2026-12-17 after the legacy-table data backup and owner approval.
+- Migration `0004_add_business_and_category_foundation.sql` is **not applied**.
+  Its five business/category foundation tables were absent in the production
+  schema inspection.
+- The `password_reset_tokens` table from migration `0005_password_reset_tokens.sql`
+  exists in production.
+- Migration `0006_automatic_delivery_dispatch.sql` was applied manually to
+  production on 2026-12-19. Its four tables and three indexes were verified.
+- The pre-migration Time Travel bookmark was retained. No restore was performed.
+- The application and production bindings use the production D1 database and
+  production R2 bucket only. Isolated delivery test resources have been retired.
 
-1. Obtain a schema-only snapshot of the current production D1 database and
-   create a separate, non-production D1 database with representative test data.
-2. Inventory every table, column, index, foreign key and legacy compatibility
-   column. Do not infer the live schema from Worker source alone.
-3. Build additive SQL migrations against that snapshot. Preserve existing
-   provider IDs and existing account, booking, review and delivery records.
-   Migration 0004 is the first optional business/category foundation.
-4. Apply migrations to the non-production database using Cloudflare D1
-   migrations, then run registration, login, provider search, customer booking,
-   provider quotation, booking status, review and delivery smoke tests.
-5. Confirm existing API responses and identifiers remain unchanged. The Worker
-   has already had request-time schema DDL removed; protected admin schema
-   inspection is separate from ordinary requests.
-6. Take and verify a production backup immediately before any separately
-   approved production migration.
+The exact applied state of migrations `0001` and `0002` is **not recorded in
+Cloudflare migration history**. Their SQL is a baseline/no-op on the existing
+production schema, but do not infer their historical execution from that fact.
 
-## Applying migrations
+## Critical production safety rule
 
-Use the Cloudflare D1 migration workflow against a **non-production database**
-first. Confirm the target database name and ID in the Cloudflare dashboard
-before running any command. Do not use a remote migration command against
-`kerala-marketplace-db` (the current production database) as part of testing.
+**Do not run `wrangler d1 migrations apply` against production until the
+migration ledger has been deliberately reconciled.** Do not create a
+`d1_migrations` table and do not insert guessed migration rows. In particular,
+a naive first migration run could execute `0004` even though it is intentionally
+not part of the current production schema.
 
-Cloudflare tracks applied migration filenames in its D1 migration history.
-Keep migration files ordered and immutable after they have been applied.
-Create a new migration for every subsequent schema change.
+Before re-enabling automated production migrations:
+
+1. Take and verify a current production backup.
+2. Compare the live production schema with every migration file.
+3. Decide explicitly whether optional migration `0004` should remain unapplied
+   or be deployed as a separate feature.
+4. Establish a reviewed baseline/ledger strategy that records only verified
+   production state and prevents replay of already-applied migrations.
+5. Test that exact strategy on a disposable D1 database before touching
+   production.
+6. Record the resulting production ledger and verification evidence here.
+
+Until those steps are complete, production schema changes must use a separately
+reviewed, explicitly approved SQL rollout with before/after verification.
+
+## Migration file notes
+
+- `0001_baseline_marker.sql` is an intentional no-op baseline marker.
+- `0002_baseline_production_schema.sql` is a schema-only baseline export. It is
+  intended for fresh non-production databases; production already has its
+  application schema.
+- `0003_drop_legacy_tables.sql` drops four unused legacy tables. It was
+  applied to production on 2026-12-17 after backup.
+- `0004_add_business_and_category_foundation.sql` adds optional business
+  profiles, branch mappings, business members, category translations and
+  aliases. It is not applied to production.
+- `0005_password_reset_tokens.sql` adds hashed, one-time password-reset
+  tokens. Its table exists in production.
+- `0006_automatic_delivery_dispatch.sql` adds delivery-person presence,
+  ratings, dispatch attempts and partner dispatch settings. It was applied
+  manually and verified on production on 2026-12-19.
 
 ## Backup and rollback policy
 
-- Export a verified backup before each production migration and retain it
-  outside the database being changed.
+- Export and verify a backup before each production schema change.
 - Prefer additive changes and compatibility reads/writes during rollout.
-- Do not drop or rename existing tables or columns as part of an initial
-  migration.
-- If a migration fails before application, stop and inspect the target and
-  migration history; do not blindly rerun modified SQL.
-- For an already-applied migration, use a reviewed forward-fix migration.
-  Do not assume that reverting Worker code reverses database changes.
-- Production migration and deployment require separate explicit approval.
+- Do not drop or rename existing tables or columns in an initial migration.
+- If a migration fails, stop and inspect the target and ledger; do not blindly
+  rerun modified SQL.
+- For an applied migration, use a reviewed forward-fix migration. Reverting
+  Worker code does not reverse database changes.
+- Production migration and deployment are separate operations and require
+  separate review.
 
 ## Password recovery email configuration
 
 The Worker password recovery endpoints require:
 - Secret `RESEND_API_KEY`: an API key from Resend.
-- Variable `RESEND_FROM_EMAIL`: a sender identity verified in Resend, for example `Nearestor <no-reply@nearestor.com>`.
+- Variable `RESEND_FROM_EMAIL`: a sender identity verified in Resend, for
+  example `Nearestor <no-reply@nearestor.com>`.
 
-Verify the sending domain and its DNS records in Resend before enabling these settings. The API never reveals whether an email address has an account. Reset tokens are stored only as SHA-256 hashes, expire after 30 minutes, and are invalidated after use. A successful reset revokes all existing sessions and signs the user in with a new session.
-
-Migration `0005` must first be tested on the non-production D1 database. Do not apply it to production until a current backup is verified and the production migration is explicitly approved.
+Verify the sending domain and DNS records in Resend before enabling these
+settings. Reset tokens are stored only as SHA-256 hashes, expire after 30
+minutes, and are invalidated after use. A successful reset revokes all existing
+sessions and signs the user in with a new session.
