@@ -1636,14 +1636,16 @@ const $ = id => document.getElementById(id);
   cards.innerHTML="";
   shortcuts.forEach(item=>{
    const category=serviceCategories.find(c=>String(c.slug||"").toLowerCase()===item.slug);
-   const label=item.slug==="local-delivery"?(ml?"പ്രാദേശിക പിക്കപ്പ് & ഡെലിവറി":hi?"स्थानीय पिकअप और डिलीवरी":item.fallback):name(category,item.fallback);
-   const wrap=document.createElement(item.href?"a":"button");
-   if(item.href){wrap.href=item.href;}else{wrap.type="button";wrap.dataset.categoryShortcut=item.slug;wrap.dataset.parentCategory=item.parent;}
+   const label=item.slug==="local-delivery"?(ml?"പ്രാദേശിക പിക്കപ്പ് & ഡെലിവറി":hi?"स्थानीय पिकअप और डिलीवरी":item.fallback):(ml||hi?name(category,item.fallback):item.fallback);
+   const wrap=document.createElement("button");
+   wrap.type="button";
+   if(!item.href){wrap.dataset.categoryShortcut=item.slug;wrap.dataset.parentCategory=item.parent;}
    wrap.className="category";
    const icon=document.createElement("span");icon.className="category-illustration";icon.textContent=item.icon;
    const title=document.createElement("strong");title.textContent=label;
    wrap.append(icon,title);
-   if(!item.href)wrap.addEventListener("click",()=>{
+   wrap.addEventListener("click",()=>{
+    if(item.href){location.href=item.href;return;}
     if(filter)filter.value=item.parent;
     const params=new URLSearchParams(location.search);
     params.set("category",item.parent);params.set("subcategory",item.slug);
@@ -1830,7 +1832,7 @@ function render() {
   const requestedSubcategory = new URLSearchParams(location.search).get('subcategory') || '';
 
   const list = data.filter(p =>
-    (!requestedSubcategory || p.subcategorySlug === requestedSubcategory) &&
+    (!requestedSubcategory || p.subcategorySlug === requestedSubcategory || p.sourceCategorySlug === requestedSubcategory) &&
     (c === 'all' || p.categorySlug === c) &&
     (l === 'all' || p.location.toLowerCase().includes(l.toLowerCase()) || (p.town||'').toLowerCase().includes(l.toLowerCase())) &&
     (!k || [p.name, p.category, p.service, p.location, p.town, p.desc, p.tags].join(' ').toLowerCase().includes(k)) &&
