@@ -1847,7 +1847,7 @@ function render() {
     const selectedSubcategory=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase());
     if(selectedSubcategory){
       const activeLanguage=document.documentElement.getAttribute('data-language')||'en';
-      const label=activeLanguage==='ml'?(selectedSubcategory.name_ml||selectedSubcategory.name):activeLanguage==='hi'?(selectedSubcategory.name_hi||selectedSubcategory.name):selectedSubcategory.name;
+      const selectedSlug=String(selectedSubcategory.slug||'').toLowerCase();const englishLabel=({'service-repair':'Service / Repair','labour-skilled-workers':'Labours & Skilled Workers','labours-skilled-workers':'Labours & Skilled Workers'}[selectedSlug]||selectedSubcategory.name);const label=activeLanguage==='ml'?(selectedSubcategory.name_ml||selectedSubcategory.name):activeLanguage==='hi'?(selectedSubcategory.name_hi||selectedSubcategory.name):englishLabel;
       subcategoryIndicator.hidden=false;
       subcategoryIndicator.innerHTML='<span>Filtered by</span><strong>'+esc(label)+'</strong><a href="/">Clear subcategory</a>';
     }else{
