@@ -88,7 +88,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const API="https://api.nearestor.com",tokenKey="nattukaar_token",token=localStorage.getItem(tokenKey)||"", $=id=>document.getElementById(id);
+const API="https://nearestor-test-api.abmg-events.workers.dev",tokenKey="nattukaar_token",token=localStorage.getItem(tokenKey)||"", $=id=>document.getElementById(id);
 const state={pickup:null,dropoff:null,pickupBusiness:null,active:"pickup",panchayats:[],offers:[],selected:null,route:null};
 const map=L.map("deliveryMap").setView([10.35,76.25],8);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
