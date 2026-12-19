@@ -376,6 +376,7 @@ h1 em{font-style:normal;color:var(--g)}
 .location-greeting{margin-top:7px;font-size:15px;font-weight:700;color:var(--g);line-height:1.45}.location-greeting[hidden]{display:none!important}.location-greeting .greeting-place{color:var(--ink)}
  
 
+.subcategory-filter-indicator{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:7px 11px;border:1px solid #cfe4db;border-radius:999px;background:#eff8f4;color:#536579;font-size:11px}.subcategory-filter-indicator[hidden]{display:none}.subcategory-filter-indicator strong{color:#173C69;font-size:12px}.subcategory-filter-indicator a{color:#173C69;font-weight:800;text-decoration:none}.subcategory-filter-indicator a:hover{text-decoration:underline}
 .top-page-link{display:inline-flex;align-items:center;min-height:38px;padding:0 4px;color:#46554c;text-decoration:none;font-size:12px;font-weight:750;white-space:nowrap}.top-page-link:hover{color:var(--g)}.all-categories-link{display:inline-flex;align-items:center;gap:8px;margin-top:12px;color:var(--g);font-size:12px;font-weight:800;text-decoration:none}.all-categories-link:hover{text-decoration:underline}@media(max-width:760px){.top-page-link{display:none!important}}
 
 /* Fixed mobile bottom navigation */
@@ -1084,6 +1085,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
         <span class="eyebrow">DISCOVER LOCAL PROVIDERS</span>
         <h2>Providers to explore</h2>
         <p id="summary">Active providers registered on Nearestor.</p>
+        <div id="subcategoryFilterIndicator" class="subcategory-filter-indicator" hidden></div>
       </div>
       <button class="btn outline" id="clear">Clear filters ↺</button>
     </div>
@@ -1720,6 +1722,18 @@ function render() {
   ).sort((a,b)=>customerLocation?(Number.isFinite(a.distanceKm)?a.distanceKm:Infinity)-(Number.isFinite(b.distanceKm)?b.distanceKm:Infinity):0);
 
   $('summary').textContent = list.length + ' active provider' + (list.length === 1 ? '' : 's') + ' found.' + (customerLocation?' Sorted by distance where coordinates are available.':'');
+  const subcategoryIndicator=$('subcategoryFilterIndicator');
+  if(subcategoryIndicator){
+    const selectedSubcategory=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase());
+    if(selectedSubcategory){
+      const label=currentLanguage==='ml'?(selectedSubcategory.name_ml||selectedSubcategory.name):currentLanguage==='hi'?(selectedSubcategory.name_hi||selectedSubcategory.name):selectedSubcategory.name;
+      subcategoryIndicator.hidden=false;
+      subcategoryIndicator.innerHTML='<span>Filtered by</span><strong>'+esc(label)+'</strong><a href="/">Clear subcategory</a>';
+    }else{
+      subcategoryIndicator.hidden=true;
+      subcategoryIndicator.innerHTML='';
+    }
+  }
   if(mapReady)renderMap();
 
   $('providerGrid').innerHTML = list.length
@@ -2469,6 +2483,7 @@ $('searchForm').addEventListener('submit', e => {
 });
 
 $('clear').addEventListener('click', () => {
+  if(new URLSearchParams(location.search).has('subcategory')){location.href='/';return;}
   $('catFilter').value = 'all';
   $('locFilter').value = 'all';homePlaceSelected=false;closeHomePlaceSuggestions();
   $('keyword').value = '';
