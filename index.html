@@ -1642,7 +1642,7 @@ const $ = id => document.getElementById(id);
   };
   roots.forEach(add);
  });
- const cardsData=entries.map(({item,group})=>({slug:item.slug,parent:group.slug,title:label(item),icon:({
+ const cardsData=entries.map(({item,group})=>({slug:item.slug,parent:group.slug,title:(!ml&&!hi?({"service-repair":"Service / Repair","labour-skilled-workers":"Labours & Skilled Workers","labours-skilled-workers":"Labours & Skilled Workers"}[String(item.slug||"").toLowerCase()]||label(item)):label(item)),icon:({
   "auto-rickshaw":"🛺","item-equipment-rentals":"🚜","service-repair":"🛠️","labour-skilled-workers":"🧰","events-entertainment":"🎪","taxi-transportation":"🚕"
  })[String(item.slug||"").toLowerCase()]||group.icon}));
  cards.innerHTML="";
