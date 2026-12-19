@@ -1726,7 +1726,8 @@ function render() {
   if(subcategoryIndicator){
     const selectedSubcategory=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase());
     if(selectedSubcategory){
-      const label=currentLanguage==='ml'?(selectedSubcategory.name_ml||selectedSubcategory.name):currentLanguage==='hi'?(selectedSubcategory.name_hi||selectedSubcategory.name):selectedSubcategory.name;
+      const activeLanguage=document.documentElement.getAttribute('data-language')||'en';
+      const label=activeLanguage==='ml'?(selectedSubcategory.name_ml||selectedSubcategory.name):activeLanguage==='hi'?(selectedSubcategory.name_hi||selectedSubcategory.name):selectedSubcategory.name;
       subcategoryIndicator.hidden=false;
       subcategoryIndicator.innerHTML='<span>Filtered by</span><strong>'+esc(label)+'</strong><a href="/">Clear subcategory</a>';
     }else{
