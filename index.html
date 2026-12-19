@@ -376,6 +376,8 @@ h1 em{font-style:normal;color:var(--g)}
 .location-greeting{margin-top:7px;font-size:15px;font-weight:700;color:var(--g);line-height:1.45}.location-greeting[hidden]{display:none!important}.location-greeting .greeting-place{color:var(--ink)}
  
 
+.top-page-link{display:inline-flex;align-items:center;min-height:38px;padding:0 4px;color:#46554c;text-decoration:none;font-size:12px;font-weight:750;white-space:nowrap}.top-page-link:hover{color:var(--g)}.all-categories-link{display:inline-flex;align-items:center;gap:8px;margin-top:12px;color:var(--g);font-size:12px;font-weight:800;text-decoration:none}.all-categories-link:hover{text-decoration:underline}@media(max-width:760px){.top-page-link{display:none!important}}
+
 /* Fixed mobile bottom navigation */
 .mobile-bottom-nav{display:none}
 @media(max-width:640px){
@@ -1017,7 +1019,10 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
       </form>
       <div id="headerSearchSuggestions" role="listbox" class="header-search-suggestions"></div>
     </div>
-    <nav class="links" aria-label="Account and language">
+    <nav class="links" aria-label="Main navigation and account">
+      <a class="top-page-link" href="/categories.html">Categories</a>
+      <a class="top-page-link" href="/account.html">Account</a>
+      <a class="top-page-link" href="/orders.html">Orders</a>
       <div class="guest-language-control" id="guestLanguageControl">
         <button type="button" id="guestLanguageButton" aria-label="Change language" title="Change language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span id="guestLanguageLabel">English</span></button>
         <div class="guest-language-menu" id="guestLanguageMenu" hidden><button type="button" data-guest-language="en">English</button><button type="button" data-guest-language="ml">മലയാളം</button><button type="button" data-guest-language="hi">हिन्दी</button></div>
@@ -1036,6 +1041,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
       <p>Discover local taxi providers, rentals, skilled workers and service professionals across Kerala.</p>
     </div>
     <div class="categories" id="categoryCards" aria-label="Browse the four main service categories"></div>
+    <a href="/categories.html" class="all-categories-link">Explore all categories <span aria-hidden="true">→</span></a>
     <button type="button" class="btn outline" id="instantRequestBtn">✦ Send one request to nearby providers</button>
     <a class="btn outline" href="/delivery.html" style="display:inline-block;margin-top:8px;text-decoration:none">📦 Local pickup & delivery</a>
   </div>
@@ -1703,8 +1709,10 @@ function render() {
   const c = $('catFilter').value;
   const l = $('locFilter').value;
   const k = $('keyword').value.trim().toLowerCase();
+  const requestedSubcategory = new URLSearchParams(location.search).get('subcategory') || '';
 
   const list = data.filter(p =>
+    (!requestedSubcategory || p.subcategorySlug === requestedSubcategory) &&
     (c === 'all' || p.categorySlug === c) &&
     (l === 'all' || p.location.toLowerCase().includes(l.toLowerCase()) || (p.town||'').toLowerCase().includes(l.toLowerCase())) &&
     (!k || [p.name, p.category, p.service, p.location, p.town, p.desc, p.tags].join(' ').toLowerCase().includes(k)) &&
@@ -1811,6 +1819,7 @@ async function loadProviders() {
     name: p.business_name || 'Local provider',
     category,
     categorySlug: slug,
+    subcategorySlug: String(p.subcategory_slug || '').toLowerCase(),
     service: [p.category_name,p.subcategory_name].filter(Boolean).join(' · ') || 'Local service',
     location: p.district || 'Kerala',
     town: p.town || '',
@@ -2677,17 +2686,12 @@ $('requestForm').addEventListener('submit', async e => {
 
 
 document.querySelectorAll('[data-mobile-nav]').forEach(function(button){
- button.addEventListener('click',async function(){
+ button.addEventListener('click',function(){
   const action=button.dataset.mobileNav;
-  document.querySelectorAll('[data-mobile-nav]').forEach(x=>x.classList.toggle('active',x===button));
-  if(action==='home'){window.scrollTo({top:0,behavior:'smooth'});return;}
-  if(action==='categories'){document.querySelector('#categories')?.scrollIntoView({behavior:'smooth',block:'start'});return;}
-  if(action==='account'){if(currentAccount)await openAccount();else openAuth('login');return;}
-  if(action==='orders'){
-   if(!authToken){openAuth('login');toast('Sign in to view your orders.');return;}
-   await openAccount();
-   if(currentAccount&&currentAccount.role==='customer')$('accountTitle').textContent='My orders';
-  }
+  if(action==='home'){window.location.href='/';return;}
+  if(action==='categories'){window.location.href='/categories.html';return;}
+  if(action==='account'){window.location.href='/account.html';return;}
+  if(action==='orders'){window.location.href='/orders.html';return;}
  });
 });
 
@@ -2700,6 +2704,11 @@ initProviderMap();
  loadCategories().then(()=>{
    try {
      window.nattukaarRenderCategoryLanguage();
+     const requestedCategory=new URLSearchParams(location.search).get('category');
+     if(requestedCategory&&$('catFilter')&&[...$('catFilter').options].some(option=>option.value===requestedCategory)){
+       $('catFilter').value=requestedCategory;render();
+       setTimeout(()=>$('providers')?.scrollIntoView({behavior:'smooth',block:'start'}),250);
+     }
    } catch (error) {
      console.error('Homepage category rendering failed:', error);
    }
