@@ -1144,10 +1144,9 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
       <h1>Find trusted services <em>near you.</em></h1>
       <p>Discover local taxi providers, rentals, skilled workers and service professionals across Kerala.</p>
     </div>
-    <div class="categories" id="categoryCards" aria-label="Browse the four main service categories"></div>
+    <div class="categories" id="categoryCards" aria-label="Quick links for Auto Rickshaw, Service and Repair, Labours and Skilled Workers, and Local Pickup and Delivery"></div>
     <a href="/categories.html" class="all-categories-link">Explore all categories <span aria-hidden="true">→</span></a>
     <button type="button" class="btn outline" id="instantRequestBtn">✦ Send one request to nearby providers</button>
-    <a class="btn outline" href="/delivery.html" style="display:inline-block;margin-top:8px;text-decoration:none">📦 Local pickup & delivery</a>
   </div>
 </section>
 
@@ -1616,29 +1615,41 @@ const $ = id => document.getElementById(id);
   if(root.nodeType===Node.ELEMENT_NODE)translateAttributes(root,localized);
  }
  function renderCategoryLanguage(){
- if(!Array.isArray(serviceCategories)||!serviceCategories.length)return;
  const ml=currentLanguage==="ml",hi=currentLanguage==="hi",filter=$('catFilter'),cards=$('categoryCards');
+ const name=(category,fallback)=>category?(ml?(category.name_ml||category.name||fallback):hi?(category.name_hi||category.name||fallback):(category.name||fallback)):fallback;
+ const all=ml?"എല്ലാ സേവനങ്ങളും":hi?"सभी सेवाएँ":"All services";
+ const shortcuts=[
+  {slug:"auto-rickshaw",parent:"transport",fallback:"Auto Rickshaw",icon:"🛺"},
+  {slug:"service-repair",parent:"home-services",fallback:"Service / Repair",icon:"🛠️"},
+  {slug:"labour-skilled-workers",parent:"labours-skilled-workers",fallback:"Labours & Skilled Workers",icon:"🧰"},
+  {slug:"local-delivery",href:"/delivery.html",fallback:"Local Pickup & Delivery",icon:"📦"}
+ ];
  const homepageCategorySlugs=new Set(["transport","labours-skilled-workers","home-services","events-entertainment"]);
  const mainCategories=serviceCategories.filter(c=>!c.parent_id&&homepageCategorySlugs.has(String(c.slug||"").toLowerCase()));
- const name=c=>ml?(c.name_ml||c.name):hi?(c.name_hi||c.name):c.name;
- const all=ml?"എല്ലാ സേവനങ്ങളും":hi?"सभी सेवाएँ":"All services";
  if(filter){
   const selected=filter.value||"all";filter.innerHTML="";
   const option=document.createElement("option");option.value="all";option.textContent=all;filter.appendChild(option);
-  mainCategories.forEach(c=>{const o=document.createElement("option");o.value=c.slug;o.textContent=name(c);filter.appendChild(o);});
+  mainCategories.forEach(c=>{const o=document.createElement("option");o.value=c.slug;o.textContent=name(c,c.name);filter.appendChild(o);});
   filter.value=[...filter.options].some(o=>o.value===selected)?selected:"all";
  }
  if(cards){
   cards.innerHTML="";
-  mainCategories.forEach(c=>{
-   const wrap=document.createElement("button");wrap.type="button";wrap.className="category";wrap.dataset.cat=c.slug;
-   const icon=document.createElement("span");icon.className="category-illustration";icon.innerHTML=categoryIconSvg(c);
-   const title=document.createElement("strong");title.textContent=name(c);
+  shortcuts.forEach(item=>{
+   const category=serviceCategories.find(c=>String(c.slug||"").toLowerCase()===item.slug);
+   const label=item.slug==="local-delivery"?(ml?"പ്രാദേശിക പിക്കപ്പ് & ഡെലിവറി":hi?"स्थानीय पिकअप और डिलीवरी":item.fallback):name(category,item.fallback);
+   const wrap=document.createElement(item.href?"a":"button");
+   if(item.href){wrap.href=item.href;}else{wrap.type="button";wrap.dataset.categoryShortcut=item.slug;wrap.dataset.parentCategory=item.parent;}
+   wrap.className="category";
+   const icon=document.createElement("span");icon.className="category-illustration";icon.textContent=item.icon;
+   const title=document.createElement("strong");title.textContent=label;
    wrap.append(icon,title);
-   wrap.addEventListener("click",()=>{
-    filter.value=c.slug;
+   if(!item.href)wrap.addEventListener("click",()=>{
+    if(filter)filter.value=item.parent;
+    const params=new URLSearchParams(location.search);
+    params.set("category",item.parent);params.set("subcategory",item.slug);
+    history.replaceState({}, "", location.pathname+"?"+params.toString());
     $("keyword").value="";
-    render();
+    render();renderMap();
     document.querySelector("#providers")?.scrollIntoView({behavior:"smooth"});
    });
    cards.appendChild(wrap);
@@ -1710,7 +1721,8 @@ function renderMap(){
  if(!mapReady)return;
  providerMarkers.clearLayers();
  const c=$("catFilter").value,l=$("locFilter").value,k=$("keyword").value.trim().toLowerCase();
- const matching=data.filter(p=>(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
+ const requestedSubcategory=new URLSearchParams(location.search).get("subcategory")||"";
+ const matching=data.filter(p=>(!requestedSubcategory||p.subcategorySlug===requestedSubcategory)&&(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
  const located=matching.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
  located.forEach(p=>{
    const popup=document.createElement("div");
@@ -2964,6 +2976,11 @@ initProviderMap();
  .nav-inner>.links{gap:8px}
  .nav-inner>.search-locally-btn{padding-inline:10px}
 }
+/* Homepage shortcuts: four equally ranked actions, including delivery. */
+#categoryCards{grid-template-columns:repeat(4,minmax(0,1fr))}
+#categoryCards .category{min-height:126px}
+@media(max-width:760px){#categoryCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+@media(max-width:360px){#categoryCards .category{min-height:104px}}
 @media(max-width:640px){
  .nav{z-index:50}
  .nav-inner{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:52px 46px!important;align-items:center;gap:9px 10px!important;min-height:0!important;height:auto!important;padding:9px 0 10px!important}
