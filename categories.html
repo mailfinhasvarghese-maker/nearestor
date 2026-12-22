@@ -31,7 +31,6 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const lang=()=>{try{return localStorage.getItem('nearestor-language')||sessionStorage.getItem('nattukaar-guest-language')||'en'}catch(e){return'en'}};
 
 const API='https://api.nearestor.com';
-const lang=()=>{try{return localStorage.getItem('nearestor-language')||sessionStorage.getItem('nattukaar-guest-language')||'en'}catch(e){return'en'}};
 document.querySelectorAll('[data-lang]').forEach(button=>button.addEventListener('click',async()=>{
  const language=button.dataset.lang,token=localStorage.getItem('nattukaar_token');
  if(token){button.disabled=true;try{const r=await fetch(API+'/api/account/language',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({language})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not save language');localStorage.setItem('nearestor-language',d.language||language);}catch(e){alert(e.message);}finally{button.disabled=false;}}
