@@ -48,7 +48,7 @@ function renderNearby(){
 }
 async function loadNearbyProviders(){
  const host=document.getElementById('nearbyProviderList');
- try{const r=await fetch(API+'/api/providers',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'Could not load providers');allProviders=(d.providers||[]).filter(p=>!/^test(?:\\s|$)/i.test(String(p.business_name||'').trim()));renderNearby();}
+ try{const r=await fetch(API+'/api/providers',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'Could not load providers');allProviders=(d.providers||[]).filter(p=>!/^test(?:\s|$)/i.test(String(p.business_name||'').trim()));renderNearby();}
  catch(e){host.innerHTML='<div class="empty">Provider listings are temporarily unavailable. Browse all categories below.</div>';}
 }
 document.getElementById('nearbyLocationButton').addEventListener('click',()=>{
