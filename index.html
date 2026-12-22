@@ -1101,6 +1101,85 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 .registration-language-modal{width:min(430px,100%)}
 @media(max-width:520px){.nav-inner>.links{display:flex!important;gap:10px}.guest-language-control>button{height:38px;padding:0 8px;gap:6px}.nav-inner>.links .auth-open-btn{gap:6px;font-size:12px}.nav-inner>.links .auth-open-btn span{max-width:none}}
 </style>
+
+<style id="mobile-header-controls-fix">
+/* Keep language, location discovery and search reachable on mobile. */
+@media (max-width:760px) {
+  .nav-inner {
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) auto!important;
+    grid-template-areas:"brand actions" "locate locate" "search search"!important;
+    align-items:center!important;
+    gap:9px 10px!important;
+    height:auto!important;
+    min-height:0!important;
+    padding:10px 0 11px!important;
+  }
+  .nav-inner>.brand {grid-area:brand!important;min-width:0!important}
+  .nav-inner>.links {
+    grid-area:actions!important;
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-end!important;
+    gap:7px!important;
+    min-width:0!important;
+  }
+  .nav-inner>.links .top-page-link {display:none!important}
+  .guest-language-control {display:block!important;flex:0 0 auto!important}
+  .guest-language-control>button {
+    display:inline-flex!important;
+    align-items:center!important;
+    justify-content:center!important;
+    min-width:40px!important;
+    min-height:38px!important;
+    padding:7px 9px!important;
+    font-size:11px!important;
+  }
+  .nav-inner>.links .auth-open-btn {display:inline-flex!important;flex:0 0 auto!important}
+  .nav-inner>#searchLocallyBtn {
+    grid-area:locate!important;
+    order:initial!important;
+    display:inline-flex!important;
+    width:100%!important;
+    min-width:0!important;
+    min-height:40px!important;
+    height:40px!important;
+    justify-content:center!important;
+    padding:0 12px!important;
+    font-size:12px!important;
+  }
+  .nav-inner>.header-search-wrap {
+    grid-area:search!important;
+    order:initial!important;
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    margin:0!important;
+  }
+  .nav.is-scrolled .nav-inner {
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) auto!important;
+    grid-template-areas:"brand actions" "locate locate" "search search"!important;
+    gap:8px 10px!important;
+    padding:8px 0 9px!important;
+  }
+  .nav.is-scrolled .nav-inner>.links {display:flex!important}
+  .nav.is-scrolled .nav-inner>#searchLocallyBtn {
+    display:inline-flex!important;
+    width:100%!important;
+    min-width:0!important;
+    height:38px!important;
+    min-height:38px!important;
+    padding:0 10px!important;
+  }
+  .nav.is-scrolled .nav-inner>#searchLocallyBtn span {display:inline!important}
+}
+@media(max-width:380px) {
+  .guest-language-control>button {padding:6px 7px!important}
+  .nav-inner>.links .auth-open-btn {padding:6px 8px!important}
+}
+</style>
+
 </head>
 
 <body>
