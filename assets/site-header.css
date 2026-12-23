@@ -88,3 +88,7 @@
  }
 }
 
+/* Tablet: fill the column under the language/login buttons instead of leaving a gap. */
+@media(min-width:641px) and (max-width:900px){
+ .nav:not(.is-scrolled) .nav-inner>#searchLocallyBtn{width:100%!important;gap:6px!important;font-size:12px!important;font-weight:700!important;white-space:nowrap!important}
+}

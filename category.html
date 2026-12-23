@@ -1067,7 +1067,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 /* React Bits RotatingText-inspired search placeholder */
 .header-search-input-wrap{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:100%}
 .header-search-input-wrap #headerSearchInput{position:relative;z-index:2;width:100%;height:100%;min-width:0;background:transparent}
-.header-search-input-wrap #headerSearchInput::placeholder{color:transparent}
+
 .rotating-search-placeholder{position:absolute;z-index:1;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;align-items:center;white-space:nowrap;overflow:hidden;pointer-events:none;color:#64748B;font-size:inherit;line-height:1.35}
 .rotating-search-placeholder[hidden]{display:none}
 .header-search-input-wrap:focus-within .rotating-search-placeholder{opacity:0}
@@ -1109,9 +1109,11 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
  #providerGrid .provider-gallery{height:auto;min-height:180px;max-height:260px}
  #providerGrid .card-actions{flex-direction:row;flex-wrap:wrap}
 }
-</style><link rel="stylesheet" href="/assets/site-header.css?v=4">
+</style><link rel="stylesheet" href="/assets/site-header.css?v=5">
 <script src="/assets/site-header.js?v=2" defer></script>
-</head>
+<style>
+body.category-results-page .category-results-intro .back-home{display:table!important}
+</style></head>
 
 <body class="category-results-page">
 
@@ -1247,7 +1249,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 <footer class="footer">
   <div class="wrap footer-inner">
     <a class="brand" href="/" aria-label="Nearestor — Services Nearby, Always"><svg class="brand-mark" viewBox="0 0 40 40" role="img" aria-label="Nearestor"><path d="M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z" fill="#20B486"/><path d="M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z" fill="#fff"/></svg><span class="brand-wordmark">Nearestor</span></a>
-    <span>Designed for Kerala · Mobile-friendly preview</span>
+    <span>Designed for Kerala</span>
     <span>© <span id="year"></span> Nearestor</span>
   </div>
 </footer>
@@ -1350,7 +1352,7 @@ const $ = id => document.getElementById(id);
   "Offer a service in your area?":"നിങ്ങളുടെ പ്രദേശത്ത് സേവനം നൽകുന്നുണ്ടോ?",
   "Build your profile so local customers can discover what you do.":"പ്രാദേശിക ഉപഭോക്താക്കൾക്ക് നിങ്ങളെ കണ്ടെത്താൻ പ്രൊഫൈൽ സൃഷ്ടിക്കുക.",
   "Register as a provider →":"സേവനദാതാവായി രജിസ്റ്റർ ചെയ്യുക →",
-  "Designed for Kerala · Mobile-friendly preview":"കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത് · മൊബൈലിനും അനുയോജ്യം",
+  "Designed for Kerala":"കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത്",
   "Request a booking":"ബുക്കിംഗ് അഭ്യർത്ഥിക്കുക",
   "Share a few details to get started.":"ആരംഭിക്കാൻ ആവശ്യമായ കുറച്ച് വിവരങ്ങൾ നൽകുക.",
   "Cancel":"റദ്ദാക്കുക",
@@ -1535,7 +1537,7 @@ const $ = id => document.getElementById(id);
     "Discuss availability and final pricing before confirming. Your request is saved for review. The provider can contact you to discuss availability and pricing.":"पुष्टि करने से पहले उपलब्धता और अंतिम कीमत पर चर्चा करें। आपका अनुरोध समीक्षा के लिए सुरक्षित रखा जाएगा।",
     "Offer a service in your area?":"क्या आप अपने क्षेत्र में सेवा प्रदान करते हैं?",
     "Build your profile so local customers can discover what you do.":"अपनी प्रोफ़ाइल बनाएँ ताकि स्थानीय ग्राहक आपकी सेवाएँ खोज सकें।",
-    "Designed for Kerala · Mobile-friendly preview":"केरल के लिए बनाया गया · मोबाइल के अनुकूल",
+    "Designed for Kerala":"केरल के लिए बनाया गया",
     "Share a few details to get started.":"शुरू करने के लिए कुछ विवरण साझा करें।",
     "Your submission will be saved for review. Share only the contact and service details needed for this request.":"आपकी जानकारी समीक्षा के लिए सुरक्षित रखी जाएगी। केवल आवश्यक संपर्क और सेवा विवरण साझा करें।",
     "Use your email and password.":"अपना ईमेल और पासवर्ड इस्तेमाल करें।",
@@ -2975,7 +2977,7 @@ initProviderMap();
   window.clearInterval(rotationTimer);
   rotationTimer=window.setInterval(next,2800);
  }
- input.placeholder="";
+ 
  show(false);
  start();
  input.addEventListener("focus",()=>{host.hidden=true;});

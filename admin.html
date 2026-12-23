@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nattukaar · Provider Review</title>
+<title>Nearestor · Provider Review</title>
 <style>
 :root{color-scheme:light;--ink:#17211b;--muted:#68746c;--line:#dfe7e1;--green:#176b43;--bg:#f5f8f5}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -15,21 +15,23 @@ button{font:inherit;font-weight:650;padding:10px 14px;border-radius:8px;border:0
 </style>
 
 <style id="nattukaar-brand-colours">
-/* Nattukaar brand palette: Navy, Teal and White */
+/* Nearestor brand palette: Navy, Teal and White */
 :root{--ink:#173C69;--muted:#64748B;--line:#DCE5EE;--green:#173C69;--bg:#F7FAFC}
 body{color:#173C69}
 button.primary,.btn-primary,.submit-btn{background:#173C69!important;color:#fff!important}
 a,.link{color:#20B486}
 
 </style>
-</head>
+<style>
+.panel .row{margin-top:10px}
+</style></head>
 <body>
 <main>
   <h1>Provider review</h1>
   <p>Review new provider registrations before they appear in public listings.</p>
   <section class="panel">
     <label for="key">Admin API key</label>
-    <input id="key" type="password" autocomplete="current-password" placeholder="Enter the Cloudflare ADMIN_API_KEY secret">
+    <input id="key" type="password" autocomplete="current-password" placeholder="Paste ADMIN_API_KEY">
     <div class="row">
       <button class="primary" id="connect">Connect & load pending</button>
       <button class="secondary" id="forget">Clear key</button>
