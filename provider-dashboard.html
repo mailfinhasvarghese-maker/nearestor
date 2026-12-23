@@ -92,7 +92,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 <body>
 <header class="top"><div class="wrap toolbar-row"><a class="portal-brand" href="/provider/" aria-label="Nearestor Provider Portal"><img src="/assets/nearestor-logo.svg" alt=""><span>Nearestor<small>PROVIDER PORTAL</small></span></a><div class="nav-actions"><button id="refreshBtn" class="btn soft refresh-icon-btn" type="button" aria-label="Refresh dashboard" title="Refresh dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"/></svg></button><span id="refreshMessage" class="refresh-message" role="status" aria-live="polite"></span><a href="/" class="btn outline portal-customer-link" style="text-decoration:none">Customer website</a><a href="/account-switch.html" class="btn outline" style="text-decoration:none">Switch account</a><button id="signOut" class="btn outline">Sign out</button></div></div></header>
 
-<section id="driverOnboardingGate" hidden style="max-width:900px;margin:30px auto;padding:22px">
+<section id="driverOnboardingGate" role="dialog" aria-modal="true" aria-labelledby="driverGateTitle" hidden style="position:fixed;inset:0;z-index:10000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px;background:rgba(9,24,43,.78);backdrop-filter:blur(5px)">
  <div class="panel">
   <div class="eyebrow">Nearestor · Driver verification</div><h1 style="margin:6px 0">Complete your driver profile</h1>
   <p class="muted">Submit your details and documents. Your provider dashboard unlocks after Nearestor verifies your application.</p>
@@ -120,8 +120,9 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
     <div class="field"><label>Permit expiry</label><input name="permit_expiry" type="date"></div>
     <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"></div>
    </div>
-   <h2>Verification documents</h2><p class="muted">Upload clear JPG, PNG or PDF files. Maximum 2 MB each.</p>
+   <h2>Profile photo and verification documents</h2><p class="muted">A clear, recent, front-facing photo of your face only is mandatory. One person only; no group, full-body or vehicle photos. The admin will visually review the photo. Upload JPG, PNG or WebP for the photo; JPG, PNG or PDF for documents. Maximum 2 MB each.</p>
    <div class="settings-grid">
+    <div class="field"><label>Face-only profile photo *</label><input type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" required></div>
     <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required></div>
     <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required></div>
     <div class="field driver-vehicle-doc"><label>Vehicle RC *</label><input type="file" name="rc_document" accept="image/*,.pdf"></div>
@@ -479,7 +480,7 @@ async function initDriverOnboarding(application){
    const fd=new FormData(form),personal={},vehicle={},documents={};
    ['full_name','mobile','email','date_of_birth','address','experience_years','languages','licence_number','licence_expiry'].forEach(k=>personal[k]=String(fd.get(k)||'').trim());
    ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry','fitness_expiry'].forEach(k=>vehicle[k]=String(fd.get(k)||'').trim());
-   for(const k of ['identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
+   for(const k of ['profile_photo','identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
     const file=form.elements[k]?.files?.[0];if(file){if(file.size>2*1024*1024)throw Error(file.name+' exceeds the 2 MB limit.');documents[k]={name:file.name,type:file.type||'application/octet-stream',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read '+file.name));r.readAsDataURL(file);})};}
    }
    const result=await jsonFetch('/api/provider/driver-onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_type:fd.get('service_type'),personal,vehicle,documents,submit:true})});
