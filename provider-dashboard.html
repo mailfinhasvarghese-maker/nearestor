@@ -5,6 +5,17 @@
 <title>Provider Dashboard | Nearestor</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
+/* Professional driver-photo verification feedback */
+.driver-photo-status{max-width:520px;margin:10px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#f8fafc;font-size:13px;line-height:1.5}
+.driver-photo-status strong{display:block;font-size:15px;margin-bottom:5px}
+.driver-photo-status p{margin:4px 0 8px}
+.driver-photo-status ul{list-style:none;padding:0;margin:8px 0;display:grid;gap:4px}
+.driver-photo-status li{font-weight:700;font-size:12px}
+.driver-photo-status li.pass{color:#087b54}
+.driver-photo-status li.fail{color:#a52b2b}
+.driver-photo-status.accepted{background:#effaf4;border-color:#9bd8b5;color:#145b3c}
+.driver-photo-status.rejected{background:#fff5f4;border-color:#efb5ae;color:#8c2923}
+.driver-photo-status small{display:block;color:var(--muted);font-size:11px}
 /* Keep the driver onboarding dialog hidden until authentication and onboarding checks finish. */
 #driverOnboardingGate[hidden]{display:none!important}
 :root{--green:#176b4e;--dark:#18231d;--muted:#68766e;--line:#dfe8e2;--pale:#edf6f0;--bg:#f5f8f6;--white:#fff;--red:#a52b2b}
@@ -125,7 +136,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
    </div>
    <h2>Live face photo and verification documents</h2><p class="muted">You must take a new photo using your device camera. Selecting an existing photo or uploading from the gallery is not allowed. Face the camera directly in good lighting; only your face should be visible. The admin will visually review the captured photo.</p>
    <div class="panel" style="background:#f7fafc;margin:12px 0"><label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input id="driverDocumentConsent" type="checkbox" required style="width:auto;margin-top:5px"><span><strong>Document upload consent (required)</strong><br>I consent to Nearestor collecting, securely storing and reviewing my live face photo, identity proof, driving licence and applicable vehicle documents for driver verification and service eligibility. I confirm the documents I submit are mine and the information is accurate. I understand my driver access will be paused when a required document expires and will return only after I submit renewed documents and Nearestor approves them.</span></label></div>
-   <div class="field" style="max-width:520px"><label>Live face photo *</label><div id="driverCameraFrame" style="display:none;position:relative;width:100%;max-width:520px;background:#111;border-radius:12px;overflow:hidden"><video id="driverCameraPreview" playsinline autoplay muted style="display:block;width:100%;max-height:420px;object-fit:cover"></video><div aria-hidden="true" style="pointer-events:none;position:absolute;inset:8% 23%;border:3px solid #20d3a2;border-radius:48% / 42%;box-shadow:0 0 0 999px #06142655"></div><div aria-hidden="true" style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 4px #000">Move closer until your face fills the oval</div></div><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn primary" type="button" id="driverPhotoAction">Take live photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
+   <div class="field" style="max-width:520px"><label>Live face photo *</label><div id="driverCameraFrame" style="display:none;position:relative;width:100%;max-width:520px;background:#111;border-radius:12px;overflow:hidden"><video id="driverCameraPreview" playsinline autoplay muted style="display:block;width:100%;max-height:420px;object-fit:cover"></video><div aria-hidden="true" style="pointer-events:none;position:absolute;inset:8% 23%;border:3px solid #20d3a2;border-radius:48% / 42%;box-shadow:0 0 0 999px #06142655"></div><div aria-hidden="true" style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 4px #000">Move closer until your face fills the oval</div></div><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn primary" type="button" id="driverPhotoAction">Take live photo</button></div><p id="driverCameraStatus" class="driver-photo-status" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
    <div class="settings-grid">
     <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required data-consent-required disabled></div>
     <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required data-consent-required disabled></div>
@@ -470,7 +481,7 @@ async function loadDriverFaceDetector(){
  if(driverFaceDetector)return driverFaceDetector;
  const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
  const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
- driverFaceDetector=await vision.FaceDetector.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},runningMode:'VIDEO',minDetectionConfidence:0.65});
+ driverFaceDetector=await vision.FaceDetector.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},runningMode:'IMAGE',minDetectionConfidence:0.7});
  return driverFaceDetector;
 }
 function stopDriverCamera(){if(driverCameraStream){driverCameraStream.getTracks().forEach(track=>track.stop());driverCameraStream=null;}}
@@ -512,29 +523,55 @@ async function captureDriverPhoto(){
   const capturedBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
   if(!capturedBlob)throw new Error('Could not capture the photo. Please try again.');
   if(capturedBlob.size>2*1024*1024)throw new Error('Captured photo is too large. Move to better lighting and try again.');
-  const result=driverFaceDetector.detectForVideo(video,performance.now());
+  // Validate the exact captured canvas, not a later frame from the live video stream.
+  const result=driverFaceDetector.detect(canvas);
   const faces=result.detections||[];
+  const checks=[];
   let issue='';
-  if(faces.length!==1)issue=faces.length===0?'No face was detected.':'More than one face is visible.';
+  if(faces.length!==1)issue=faces.length===0?'No face was detected in the captured photo.':'More than one face is visible. Only the driver may appear.';
   else{
-   const face=faces[0].boundingBox;
-   const x1=face.originX/video.videoWidth,y1=face.originY/video.videoHeight,x2=(face.originX+face.width)/video.videoWidth,y2=(face.originY+face.height)/video.videoHeight;
+   const detection=faces[0],face=detection.boundingBox;
+   const confidence=Number(detection.categories?.[0]?.score??0);
+   const x1=face.originX/width,y1=face.originY/height,x2=(face.originX+face.width)/width,y2=(face.originY+face.height)/height;
    const cx=(x1+x2)/2,cy=(y1+y2)/2,rx=(x2-x1)/2,ry=(y2-y1)/2;
    const insideOval=(x,y)=>{const dx=(x-.5)/.27,dy=(y-.5)/.42;return dx*dx+dy*dy<=1;};
    const corners=[[cx-rx,cy-ry],[cx+rx,cy-ry],[cx-rx,cy+ry],[cx+rx,cy+ry]];
-   if(corners.some(([x,y])=>!insideOval(x,y)))issue='Your full face is not inside the oval.';
+   if(confidence<.7)issue='The face could not be identified clearly. Face the camera directly in good lighting.';
+   else if(corners.some(([x,y])=>!insideOval(x,y)))issue='Your full face is outside the guide. Centre your face inside the oval.';
    else if((x2-x1)<.22||(y2-y1)<.28)issue='Your face is too small. Move closer to the camera.';
+   else if(cy<.38||cy>.62)issue='Your face is not centred. Position your face in the middle of the oval.';
+   checks.push({label:'Single face detected',ok:faces.length===1});
+   checks.push({label:'Face clearly detected',ok:confidence>=.7});
+   checks.push({label:'Face inside guide and centred',ok:!issue||(!issue.includes('outside')&&!issue.includes('centred')&&!issue.includes('too small'))});
   }
+  // Basic image-quality checks help reject dark, washed-out or visibly soft captures.
+  const pixels=ctx.getImageData(0,0,width,height).data;
+  let sum=0,sumSq=0,lapSum=0,lapSq=0,count=0;
+  const sampleStep=Math.max(1,Math.floor(Math.min(width,height)/240));
+  const grayAt=(x,y)=>{const i=(y*width+x)*4;return .299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];};
+  for(let y=1;y<height-1;y+=sampleStep)for(let x=1;x<width-1;x+=sampleStep){
+   const g=grayAt(x,y);sum+=g;sumSq+=g*g;
+   const lap=grayAt(x-1,y)+grayAt(x+1,y)+grayAt(x,y-1)+grayAt(x,y+1)-4*g;lapSum+=lap;lapSq+=lap*lap;count++;
+  }
+  const mean=sum/count,brightnessVariance=Math.max(0,sumSq/count-mean*mean),sharpness=Math.max(0,lapSq/count-(lapSum/count)**2);
+  const lightingOk=mean>=48&&mean<=218,contrastOk=Math.sqrt(brightnessVariance)>=24,sharpnessOk=sharpness>=28;
+  checks.push({label:'Lighting and contrast',ok:lightingOk&&contrastOk});
+  checks.push({label:'Image sharpness',ok:sharpnessOk});
+  if(!issue&&!lightingOk)issue=mean<48?'Photo is too dark. Move to a brighter, evenly lit place.':'Photo is overexposed. Avoid strong light behind or on your face.';
+  if(!issue&&!contrastOk)issue='The photo has too little contrast. Use soft, even lighting.';
+  if(!issue&&!sharpnessOk)issue='The photo appears blurred. Hold the camera steady and retake it.';
+  if(!issue&&(width<480||height<480))issue='Image resolution is too low. Use a camera with higher resolution.';
   if(driverPhotoPreviewUrl)URL.revokeObjectURL(driverPhotoPreviewUrl);
   driverPhotoPreviewUrl=URL.createObjectURL(capturedBlob);$('driverCapturedPhoto').src=driverPhotoPreviewUrl;
   $('driverCapturedPhoto').style.display='block';$('driverCameraFrame').style.display='none';video.srcObject=null;stopDriverCamera();
+  const statusRows=checks.map(c=>'<li class="'+(c.ok?'pass':'fail')+'"><span aria-hidden="true">'+(c.ok?'✓':'×')+'</span> '+c.label+'</li>').join('');
   if(issue){
    driverPhotoBlob=null;
-   status.textContent='Please retake this photo: '+issue+' Move closer and keep only your face fully inside the oval.';
+   status.className='driver-photo-status rejected';status.innerHTML='<strong>Photo not accepted — retake required</strong><p>'+issue+'</p><ul>'+statusRows+'</ul><small>Your photo will not be submitted until it passes these checks.</small>';
    action.textContent='Retake photo';
   }else{
    driverPhotoBlob=capturedBlob;
-   status.textContent='Photo captured and checked. If your face is unclear or incorrectly framed, retake it now.';
+   status.className='driver-photo-status accepted';status.innerHTML='<strong>✓ Photo verified — ready to submit</strong><p>Your captured photo passed the automatic face and image-quality checks.</p><ul>'+statusRows+'</ul><small>You can retake it if you are not satisfied. Final driver approval is completed separately by Nearestor.</small>';
    action.textContent='Retake photo';
   }
  }catch(err){status.textContent=err.message||'Could not capture the photo. Please try again.';action.textContent='Capture photo';}
