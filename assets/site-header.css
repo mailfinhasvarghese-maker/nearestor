@@ -116,3 +116,18 @@ body.nz-shell>main{min-height:calc(100vh - 230px)}
 .nav #guestLanguageControl #nzLangLabel{display:inline!important;font-size:11px!important}
 .nav #guestLanguageControl #guestLanguageButton{width:auto!important;min-width:max-content!important;padding:5px 8px!important}
 html[lang="ml"] h1 em{display:block}
+
+/* Scrolled header on phones and tablets: logo, search and locate-nearest only, on one row. */
+@media(max-width:900px){
+ header.nav.is-scrolled>.nav-inner{display:grid!important;grid-template-columns:40px minmax(0,1fr) 40px!important;grid-template-areas:"brand search local"!important;grid-template-rows:40px!important;gap:8px!important;width:calc(100% - 20px)!important;height:auto!important;min-height:0!important;padding:8px 0!important;align-items:center!important}
+ header.nav.is-scrolled .nav-inner>.brand{grid-area:brand!important;justify-content:center!important;width:40px!important;height:40px!important;margin:0!important}
+ header.nav.is-scrolled .brand-wordmark,header.nav.is-scrolled .nav-inner>.brand>span{display:none!important}
+ header.nav.is-scrolled .nav-inner>.brand>.brand-mark{display:block!important;width:34px!important;height:34px!important;flex:0 0 34px!important}
+ header.nav.is-scrolled .nav-inner>.header-search-wrap{grid-area:search!important;width:100%!important;min-width:0!important;margin:0!important}
+ header.nav.is-scrolled .header-search{height:40px!important;min-height:40px!important;padding:0 10px!important;gap:7px!important}
+ header.nav.is-scrolled .header-search input{font-size:13px!important}
+ header.nav.is-scrolled .header-search .voice-search-toggle,header.nav.is-scrolled .header-search .advanced-search-toggle,header.nav.is-scrolled .nav-inner>.links{display:none!important}
+ header.nav.is-scrolled .nav-inner>#searchLocallyBtn{grid-area:local!important;border:1px solid #dce8e3!important;background:#e8f6f1!important;color:#173c69!important;width:40px!important;min-width:40px!important;height:40px!important;min-height:40px!important;margin:0!important;padding:0!important;gap:0!important;font-size:0!important;overflow:hidden!important}
+ header.nav.is-scrolled #searchLocallyBtn span{display:none!important}
+ header.nav.is-scrolled #searchLocallyBtn svg{width:20px!important;height:20px!important}
+}

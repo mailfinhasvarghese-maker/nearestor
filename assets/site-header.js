@@ -49,7 +49,7 @@
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',finish);else finish();
 
- const sync=()=>header.classList.toggle('is-scrolled',window.scrollY>40);
+ const sync=()=>{if(window.scrollY>80)header.classList.add('is-scrolled');else if(window.scrollY<10)header.classList.remove('is-scrolled');};
  sync();window.addEventListener('scroll',sync,{passive:true});
  if(token)header.classList.add('is-authenticated');
 
