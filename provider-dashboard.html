@@ -123,7 +123,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
    </div>
    <h2>Live face photo and verification documents</h2><p class="muted">You must take a new photo using your device camera. Selecting an existing photo or uploading from the gallery is not allowed. Face the camera directly in good lighting; only your face should be visible. The admin will visually review the captured photo.</p>
    <div class="panel" style="background:#f7fafc;margin:12px 0"><label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input id="driverDocumentConsent" type="checkbox" required style="width:auto;margin-top:5px"><span><strong>Document upload consent (required)</strong><br>I consent to Nearestor collecting, securely storing and reviewing my live face photo, identity proof, driving licence and applicable vehicle documents for driver verification and service eligibility. I confirm the documents I submit are mine and the information is accurate. I understand my driver access will be paused when a required document expires and will return only after I submit renewed documents and Nearestor approves them.</span></label></div>
-   <div class="field" style="max-width:520px"><label>Live face photo *</label><video id="driverCameraPreview" playsinline autoplay muted style="display:none;width:100%;max-height:360px;object-fit:cover;border-radius:12px;background:#111"></video><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn soft" type="button" id="startDriverCamera" data-consent-required disabled>Open camera</button><button class="btn primary" type="button" id="captureDriverPhoto" data-consent-required disabled>Take live photo</button><button class="btn outline" type="button" id="retakeDriverPhoto" data-consent-required hidden disabled>Retake photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
+   <div class="field" style="max-width:520px"><label>Live face photo *</label><video id="driverCameraPreview" playsinline autoplay muted style="display:none;width:100%;max-height:360px;object-fit:cover;border-radius:12px;background:#111"></video><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn primary" type="button" id="driverPhotoAction" data-consent-required disabled>Take live photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
    <div class="settings-grid">
     <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required data-consent-required disabled></div>
     <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required data-consent-required disabled></div>
@@ -463,25 +463,53 @@ function updateDriverVehicleFields(){
  ['vehicle_type','registration_number','make_model','vehicle_year','rc_expiry','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
  ['rc_document','insurance_document','permit_document'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
 }
-let driverPhotoBlob=null,driverCameraStream=null;
+let driverPhotoBlob=null,driverCameraStream=null,driverPhotoPreviewUrl=null;
 function stopDriverCamera(){if(driverCameraStream){driverCameraStream.getTracks().forEach(track=>track.stop());driverCameraStream=null;}}
 async function openDriverCamera(){
- const status=$('driverCameraStatus'),video=$('driverCameraPreview');
- if(!navigator.mediaDevices?.getUserMedia){status.textContent='Live camera capture is not supported in this browser. Please use a modern browser over HTTPS.';return;}
- try{stopDriverCamera();driverCameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:1280}}});video.srcObject=driverCameraStream;video.style.display='block';$('driverCapturedPhoto').style.display='none';await video.play();$('captureDriverPhoto').disabled=false;$('startDriverCamera').hidden=true;$('retakeDriverPhoto').hidden=true;status.textContent='Camera is ready. Position your face in the frame and take the photo.';}
- catch(err){stopDriverCamera();status.textContent=err.name==='NotAllowedError'?'Camera permission was denied. Allow camera access in your browser settings and try again.':'Could not open the camera. Check that your device has a working camera and try again.';}
+ const status=$('driverCameraStatus'),video=$('driverCameraPreview'),action=$('driverPhotoAction');
+ if(!window.isSecureContext){status.textContent='Camera access requires a secure HTTPS page. Open Nearestor using https://nearestor.com.';return false;}
+ if(!navigator.mediaDevices?.getUserMedia){status.textContent='This browser does not provide camera access. Open this page directly in an up-to-date browser, not inside an in-app browser.';return false;}
+ status.textContent='Requesting camera permission…';action.disabled=true;
+ try{
+  stopDriverCamera();
+  const preferred={audio:false,video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:1280}}};
+  try{driverCameraStream=await navigator.mediaDevices.getUserMedia(preferred);}
+  catch(firstError){if(['NotAllowedError','SecurityError'].includes(firstError.name))throw firstError;driverCameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:true});}
+  video.srcObject=driverCameraStream;video.style.display='block';$('driverCapturedPhoto').style.display='none';
+  if(video.readyState<1)await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('The camera stream could not be read.'));});
+  await video.play();
+  action.textContent='Capture photo';action.disabled=false;
+  status.textContent='Camera is ready. Centre your face in the frame, then tap Capture photo.';
+  return true;
+ }catch(err){
+  stopDriverCamera();video.srcObject=null;video.style.display='none';action.textContent=driverPhotoBlob?'Retake photo':'Take live photo';action.disabled=false;
+  const messages={NotAllowedError:'Camera permission is blocked. Allow camera access for nearestor.com in your browser/site settings, then try again.',NotFoundError:'No camera was detected. Connect or enable a camera and retry.',NotReadableError:'The camera is busy or being used by another app. Close other camera apps or browser tabs and retry.',SecurityError:'The browser blocked camera access. Open Nearestor directly over HTTPS.'};
+  status.textContent=messages[err.name]||('Could not open the camera ('+(err.name||'unknown error')+'). Check browser camera permission and try again.');
+  return false;
+ }
 }
-$('startDriverCamera').addEventListener('click',openDriverCamera);
-$('retakeDriverPhoto').addEventListener('click',()=>{driverPhotoBlob=null;$('captureDriverPhoto').disabled=true;$('driverCapturedPhoto').style.display='none';openDriverCamera();});
-$('captureDriverPhoto').addEventListener('click',async()=>{
- const video=$('driverCameraPreview'),canvas=$('driverCameraCanvas'),status=$('driverCameraStatus');
- if(!driverCameraStream||!video.videoWidth||!video.videoHeight){status.textContent='Open the camera before taking a photo.';return;}
- const scale=Math.min(1,1280/video.videoWidth),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);canvas.width=width;canvas.height=height;
- const ctx=canvas.getContext('2d');ctx.drawImage(video,0,0,width,height);
- driverPhotoBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
- if(!driverPhotoBlob){status.textContent='Could not capture the photo. Please try again.';return;}
- if(driverPhotoBlob.size>2*1024*1024){status.textContent='Captured photo is too large. Please retake it in better lighting.';driverPhotoBlob=null;return;}
- $('driverCapturedPhoto').src=URL.createObjectURL(driverPhotoBlob);$('driverCapturedPhoto').style.display='block';video.style.display='none';stopDriverCamera();$('captureDriverPhoto').disabled=true;$('retakeDriverPhoto').hidden=false;$('startDriverCamera').hidden=true;status.textContent='Live photo captured. Retake it if the face is not clear.';
+async function captureDriverPhoto(){
+ const video=$('driverCameraPreview'),canvas=$('driverCameraCanvas'),status=$('driverCameraStatus'),action=$('driverPhotoAction');
+ if(!driverCameraStream||!video.videoWidth||!video.videoHeight){status.textContent='Camera is not ready. Tap Take live photo to open it.';action.textContent='Take live photo';return;}
+ action.disabled=true;
+ try{
+  const scale=Math.min(1,1280/video.videoWidth),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Photo capture is not supported by this browser.');
+  ctx.drawImage(video,0,0,width,height);
+  driverPhotoBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+  if(!driverPhotoBlob)throw new Error('Could not capture the photo. Please try again.');
+  if(driverPhotoBlob.size>2*1024*1024){driverPhotoBlob=null;throw new Error('Captured photo is too large. Move to better lighting and try again.');}
+  if(driverPhotoPreviewUrl)URL.revokeObjectURL(driverPhotoPreviewUrl);
+  driverPhotoPreviewUrl=URL.createObjectURL(driverPhotoBlob);$('driverCapturedPhoto').src=driverPhotoPreviewUrl;
+  $('driverCapturedPhoto').style.display='block';video.style.display='none';video.srcObject=null;stopDriverCamera();
+  action.textContent='Retake photo';status.textContent='Live photo captured. Retake it if the face is not clear.';
+ }catch(err){status.textContent=err.message||'Could not capture the photo. Please try again.';action.textContent='Capture photo';}
+ finally{action.disabled=false;}
+}
+$('driverPhotoAction').addEventListener('click',async()=>{
+ if(driverCameraStream){await captureDriverPhoto();return;}
+ if(driverPhotoBlob){driverPhotoBlob=null;if(driverPhotoPreviewUrl){URL.revokeObjectURL(driverPhotoPreviewUrl);driverPhotoPreviewUrl=null;}$('driverCapturedPhoto').removeAttribute('src');$('driverCapturedPhoto').style.display='none';}
+ await openDriverCamera();
 });
 window.addEventListener('pagehide',stopDriverCamera);
 async function initDriverOnboarding(application){
