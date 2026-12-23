@@ -1765,7 +1765,7 @@ function setLanguage(lang){
  const selector=document.getElementById("languageToggle");if(selector)selector.value=currentLanguage;
  const languageLabel=document.getElementById("guestLanguageLabel");
  if(languageLabel)languageLabel.textContent=({en:"English",ml:"മലയാളം",hi:"हिन्दी"})[currentLanguage];
- if(!accountLanguageActive){try{sessionStorage.setItem("nattukaar-guest-language",currentLanguage);}catch(e){}}
+ if(!accountLanguageActive){try{sessionStorage.setItem("nattukaar-guest-language",currentLanguage);localStorage.setItem("nearestor-language",currentLanguage);}catch(e){}}
 }
  window.nattukaarSetLanguage=setLanguage;
  document.addEventListener("change",event=>{if(event.target&&event.target.matches("#guestLanguageSelect")){setLanguage(event.target.value);try{sessionStorage.setItem("nattukaar-guest-language",event.target.value);}catch(e){}}});
@@ -1778,7 +1778,7 @@ function setLanguage(lang){
  }));
  observer.observe(document.body,{childList:true,subtree:true,characterData:true});
  let savedLanguage="en";
- try{const saved=sessionStorage.getItem("nattukaar-guest-language");savedLanguage=["en","ml","hi"].includes(saved)?saved:"en";}catch(e){}
+ try{const saved=sessionStorage.getItem("nattukaar-guest-language")||localStorage.getItem("nearestor-language");savedLanguage=["en","ml","hi"].includes(saved)?saved:"en";}catch(e){}
  setLanguage(savedLanguage);
 })();</script>
 
