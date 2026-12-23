@@ -2525,7 +2525,7 @@ function startVoiceSearch(){
 }
 // Voice button uses its direct inline click handler for reliable mobile activation.
 
-function runHeaderSearch(value){const q=String(value||'').trim();if(q)applySmartNearbySearch(q);closeHeaderSearchSuggestions();}
+function runHeaderSearch(value){const q=String(value||'').trim();if(q){if(!window.NEARESTOR_CATEGORY_PAGE){location.href='/category.html?query='+encodeURIComponent(q);return;}applySmartNearbySearch(q);}closeHeaderSearchSuggestions();}
 function chooseHeaderSuggestion(item){headerSearchInput.value=item.value;if(item.kind==='location'){$('locFilter').value=item.value;$('keyword').value='';showLocationGreeting(item.value);}else if(item.kind==='category'){$('catFilter').value=item.value;$('keyword').value='';}else{$('keyword').value=item.value;}closeHeaderSearchSuggestions();render();renderMap();document.querySelector('#providers')?.scrollIntoView({behavior:'smooth',block:'start'});}
 if(headerSearchForm&&headerSearchInput){
  headerSearchForm.addEventListener('submit',function(e){e.preventDefault();runHeaderSearch(headerSearchInput.value);});
@@ -3048,9 +3048,10 @@ body.category-results-page #advancedSearchPanel,
 body.category-results-page #how,
 body.category-results-page .cta,
 body.category-results-page .section:not(#providers){display:none!important}
-body.category-results-page .nav-inner>.header-search-wrap,
-body.category-results-page .nav-inner>#searchLocallyBtn{display:none!important}
 body.category-results-page .nav-inner{justify-content:space-between}
+body.category-results-page .nav-inner>.header-search-wrap{display:block!important}
+body.category-results-page .nav-inner>#searchLocallyBtn{display:none!important}
+body.category-results-page .nav.is-scrolled .nav-inner>#searchLocallyBtn{display:inline-flex!important}
 body.category-results-page .category-results-intro{padding:28px 0 8px}
 body.category-results-page .category-results-intro .back-home{display:inline-block;margin-bottom:16px;color:var(--g);font-size:13px;font-weight:750;text-decoration:none}
 body.category-results-page .category-results-intro h1{margin:6px 0;font-size:clamp(27px,4vw,38px);letter-spacing:-1px}
