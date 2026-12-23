@@ -51,7 +51,7 @@ document.getElementById('nearbyLocationButton').addEventListener('click',()=>{
  const button=document.getElementById('nearbyLocationButton');button.disabled=true;button.textContent='Finding nearby services…';
  navigator.geolocation.getCurrentPosition(pos=>{nearbyCoords={lat:pos.coords.latitude,lng:pos.coords.longitude};renderNearby();button.disabled=false;button.textContent='Update my location';},()=>{document.getElementById('nearbyStatus').textContent='Location permission was not granted. Active providers remain visible; browse categories below.';button.disabled=false;button.textContent='Try location again';},{enableHighAccuracy:true,timeout:12000,maximumAge:300000});
 });
-if(new URLSearchParams(location.search).get('nearby')==='1')location.replace('/category.html?nearby=1');
+if(new URLSearchParams(location.search).get('nearby')==='1')document.getElementById('nearbyLocationButton').click();
 loadNearbyProviders();
 
 function categoryName(c){const l=lang();return l==='ml'?(c.name_ml||c.name):l==='hi'?(c.name_hi||c.name):c.name}

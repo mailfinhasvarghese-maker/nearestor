@@ -95,7 +95,7 @@
    const query=header.querySelector('#headerSearchInput').value.trim();
    if(query)location.href='/category.html?query='+encodeURIComponent(query);
   });
-  header.querySelector('#searchLocallyBtn').addEventListener('click',()=>{location.href='/category.html?nearby=1';});
+  header.querySelector('#searchLocallyBtn').addEventListener('click',()=>{location.href='/categories.html?nearby=1';});
   header.querySelector('#authOpen').addEventListener('click',()=>{location.href=token?'/account.html':'/?return_to='+encodeURIComponent(location.pathname+location.search);});
  }
 })();
