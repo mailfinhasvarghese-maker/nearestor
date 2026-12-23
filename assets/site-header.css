@@ -28,7 +28,7 @@
 .nav.is-scrolled{box-shadow:0 3px 14px rgba(23,60,105,.12)}
 .nav.is-scrolled .nav-inner{grid-template-columns:auto minmax(0,1fr) 38px;grid-template-areas:"brand search local";min-height:52px;padding:5px 0;gap:10px}
 .nav.is-scrolled .nav-inner>#searchLocallyBtn{display:inline-flex}
-.nav.is-scrolled .nav .brand-mark{width:30px;height:30px;flex-basis:30px}
+.nav.is-scrolled .brand-mark{width:30px;height:30px;flex-basis:30px}
 .nav.is-scrolled .brand-wordmark{font-size:17px}
 .nav.is-scrolled .header-search{height:38px;min-height:38px}
 @media(max-width:760px){
@@ -46,7 +46,7 @@
  .nav.is-scrolled .nav-inner{width:calc(100% - 20px);min-height:49px;height:49px;padding:4px 0;grid-template-columns:88px minmax(0,1fr) 32px;grid-template-areas:"brand search local";gap:6px}
  .nav.is-scrolled .brand{gap:5px}
  .nav.is-scrolled .nav-inner>.brand{min-width:0}
- .nav.is-scrolled .nav .brand-mark{width:25px;height:25px;flex-basis:25px}
+ .nav.is-scrolled .brand-mark{width:25px;height:25px;flex-basis:25px}
  .nav.is-scrolled .brand-wordmark{font-size:14px;letter-spacing:-.35px}
  .nav.is-scrolled .nav-inner>.header-search-wrap{min-width:0;width:100%}
  .nav.is-scrolled .header-search{height:35px;min-height:35px;padding:2px 6px;gap:5px}
