@@ -217,6 +217,7 @@ function driverDocumentExpiryIssues(type,personal,vehicle,documents){
   };
   check(personal.licence_expiry,"Driving licence");
   if(type!=="hire_a_driver"){
+    check(vehicle.rc_expiry,"Vehicle RC");
     check(vehicle.insurance_expiry,"Vehicle insurance");
     check(vehicle.permit_expiry,"Vehicle permit");
     if(documents?.fitness_document?.object_key&&!vehicle.fitness_expiry)issues.push("Fitness certificate expiry date is missing.");
@@ -568,7 +569,7 @@ export default {
         const p=body.personal||{},v=body.vehicle||{},required=["full_name","mobile","email","date_of_birth","address","experience_years","languages","licence_number","licence_expiry"];
         for(const key of required)if(!String(p[key]||"").trim())return respond({error:"Complete all required personal and licence details."},400);
         if(!/^\S+@\S+\.\S+$/.test(String(p.email)))return respond({error:"Enter a valid email address."},400);
-        if(type!=="hire_a_driver")for(const key of ["vehicle_type","registration_number","make_model","vehicle_year","insurance_expiry","permit_expiry"])if(!String(v[key]||"").trim())return respond({error:"Complete all required vehicle and document expiry details."},400);
+        if(type!=="hire_a_driver")for(const key of ["vehicle_type","registration_number","make_model","vehicle_year","rc_expiry","insurance_expiry","permit_expiry"])if(!String(v[key]||"").trim())return respond({error:"Complete all required vehicle and document expiry details."},400);
         if(body.document_consent!==true)return respond({error:"Please read and accept the document upload consent before uploading documents."},400);
         const current=await env.DB.prepare("SELECT service_type,personal_json,vehicle_json,documents_json,status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
         let previousPersonal={},previousVehicle={},previousDocs={};try{previousPersonal=JSON.parse(current?.personal_json||"{}");previousVehicle=JSON.parse(current?.vehicle_json||"{}");previousDocs=JSON.parse(current?.documents_json||"{}");}catch(e){}

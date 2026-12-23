@@ -116,6 +116,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
     <div class="field"><label>Registration number</label><input name="registration_number" maxlength="30"></div>
     <div class="field"><label>Make and model</label><input name="make_model" maxlength="100"></div>
     <div class="field"><label>Manufacturing year</label><input name="vehicle_year" type="number" min="1980" max="2035"></div>
+    <div class="field"><label>Vehicle RC expiry</label><input name="rc_expiry" type="date"></div>
     <div class="field"><label>Insurance expiry</label><input name="insurance_expiry" type="date"></div>
     <div class="field"><label>Permit expiry</label><input name="permit_expiry" type="date"></div>
     <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"><small class="muted">Required when you upload a fitness certificate. An entered expiry date is also monitored.</small></div>
@@ -459,7 +460,7 @@ function updateDriverVehicleFields(){
  const type=$('driverServiceType').value,needed=type!=='hire_a_driver';
  $('driverVehicleFields').hidden=!needed;
  document.querySelectorAll('.driver-vehicle-doc').forEach(el=>el.hidden=!needed);
- ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
+ ['vehicle_type','registration_number','make_model','vehicle_year','rc_expiry','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
  ['rc_document','insurance_document','permit_document'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
 }
 let driverPhotoBlob=null,driverCameraStream=null;
@@ -507,7 +508,7 @@ async function initDriverOnboarding(application){
   try{
    const fd=new FormData(form),personal={},vehicle={},documents={};
    ['full_name','mobile','email','date_of_birth','address','experience_years','languages','licence_number','licence_expiry'].forEach(k=>personal[k]=String(fd.get(k)||'').trim());
-   ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry','fitness_expiry'].forEach(k=>vehicle[k]=String(fd.get(k)||'').trim());
+   ['vehicle_type','registration_number','make_model','vehicle_year','rc_expiry','insurance_expiry','permit_expiry','fitness_expiry'].forEach(k=>vehicle[k]=String(fd.get(k)||'').trim());
    if(!driverPhotoBlob)throw Error('Take a live face photo with your camera before submitting.');
    documents.profile_photo={name:'nearestor-live-face-photo.jpg',type:'image/jpeg',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read the captured face photo.'));r.readAsDataURL(driverPhotoBlob);})};
    for(const k of ['identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
