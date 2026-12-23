@@ -573,8 +573,10 @@ export default {
         const current=await env.DB.prepare("SELECT service_type,personal_json,vehicle_json,documents_json,status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
         let previousPersonal={},previousVehicle={},previousDocs={};try{previousPersonal=JSON.parse(current?.personal_json||"{}");previousVehicle=JSON.parse(current?.vehicle_json||"{}");previousDocs=JSON.parse(current?.documents_json||"{}");}catch(e){}
         if(current&&["submitted","under_review"].includes(current.status))return respond({error:"Your application is already submitted and cannot be edited while it is being reviewed."},409);
-        if(current?.status==="verified"&&!driverDocumentExpiryIssues(current.service_type,previousPersonal,previousVehicle,previousDocs).length)return respond({error:"Your verified documents are still valid. You do not need to resubmit them yet."},409);
         const incoming=body.documents||{};
+        const previousMandatory=current?.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
+        const previousDocumentsMissing=previousMandatory.some(key=>!previousDocs[key]?.object_key);
+        if(current?.status==="verified"&&!previousDocumentsMissing&&!driverDocumentExpiryIssues(current.service_type,previousPersonal,previousVehicle,previousDocs).length)return respond({error:"Your verified documents are still valid. You do not need to resubmit them yet."},409);
         const mandatory=type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
         for(const key of mandatory)if(!incoming[key]?.data_url)return respond({error:"Please capture a new face photo and upload every required current document before resubmitting."},400);
         const expiryIssues=driverDocumentExpiryIssues(type,p,v,{fitness_document:incoming.fitness_document||previousDocs.fitness_document});
