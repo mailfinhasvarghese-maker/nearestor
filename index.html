@@ -1193,7 +1193,15 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
  .nav-inner>.links .guest-language-control>button{width:38px!important;min-width:38px!important;padding:0!important}
 }
 </style>
-</head>
+<style>
+@media(max-width:700px){
+ body.nearestor-authenticated #authOpen{display:none!important;visibility:hidden!important;width:0!important;min-width:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important}
+ #providerGrid{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:14px!important}
+ #providerGrid>.card{width:100%;min-width:0}
+ #providerGrid .provider-gallery{height:auto;min-height:180px;max-height:260px}
+ #providerGrid .card-actions{flex-direction:row;flex-wrap:wrap}
+}
+</style></head>
 
 <body>
 
@@ -2167,7 +2175,7 @@ async function loadPublishedReviews(providerId) {
 
 
 function authHeaders(extra={}) { return {...extra, ...(authToken ? {Authorization:'Bearer '+authToken} : {})}; }
-function updateAuthButtons() { const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='My bookings';} const headerAccountButton=$('authOpen');if(headerAccountButton)headerAccountButton.hidden=!!currentAccount; const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
+function updateAuthButtons() { document.body.classList.toggle('nearestor-authenticated',!!currentAccount); const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='My bookings';} const headerAccountButton=$('authOpen');if(headerAccountButton)headerAccountButton.hidden=!!currentAccount; const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
 function openAuth(mode='login') {
   authMode=mode;
   $('authTitle').textContent=mode==='register'?'Create customer account':'Sign in to Nearestor';
