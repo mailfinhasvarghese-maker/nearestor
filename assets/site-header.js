@@ -33,6 +33,7 @@
      const data=await response.json();
      if(!response.ok)throw new Error(data.error||'Could not save language');
      localStorage.setItem('nearestor-language',data.language||language);
+     sessionStorage.setItem('nattukaar-guest-language',data.language||language);
     }else{
      sessionStorage.setItem('nattukaar-guest-language',language);
      localStorage.setItem('nearestor-language',language);
