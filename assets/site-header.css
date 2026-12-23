@@ -1,6 +1,6 @@
 /* Shared Nearestor customer header. Keep layout isolated from page-level legacy styles. */
 .nav{position:sticky!important;top:0!important;z-index:100!important;width:100%;padding:0!important;margin:0!important;background:rgba(255,255,255,.98)!important;border-bottom:1px solid #e5eaf0!important;box-shadow:0 2px 10px rgba(23,60,105,.06)!important;backdrop-filter:blur(12px);transition:box-shadow .18s ease}
-.nav>.nav-inner{width:min(1120px,calc(100% - 28px))!important;max-width:1120px!important;min-height:64px!important;height:auto!important;margin:0 auto!important;padding:8px 0!important;display:grid!important;grid-template-columns:max-content minmax(120px,1fr) max-content!important;grid-template-areas:"brand search links"!important;align-items:center!important;justify-content:initial!important;gap:12px!important;box-sizing:border-box!important;flex-wrap:nowrap!important}
+.nav>.nav-inner{width:min(1120px,calc(100% - 28px))!important;max-width:1120px!important;min-height:64px!important;height:auto!important;margin:0 auto!important;padding:8px 0!important;display:grid!important;grid-template-columns:max-content minmax(120px,1fr) 38px max-content!important;grid-template-areas:"brand search local links"!important;align-items:center!important;justify-content:initial!important;gap:12px!important;box-sizing:border-box!important;flex-wrap:nowrap!important}
 .nav .nav-inner>.brand{grid-area:brand!important;display:flex!important;align-items:center!important;gap:7px!important;min-width:0!important;flex:0 0 auto!important;white-space:nowrap!important;text-decoration:none!important;color:#173c69!important;font-size:19px!important;font-weight:850!important;letter-spacing:-.55px!important}
 .nav .brand-mark{display:block!important;width:34px!important;height:34px!important;flex:0 0 34px!important;object-fit:contain!important}
 .nav .brand-wordmark{display:inline!important;color:#173c69!important;font-size:19px!important;font-weight:850!important;letter-spacing:-.55px!important;line-height:1!important}
@@ -13,7 +13,7 @@
 .nav .rotating-search-placeholder,.nav .header-search .ai-search-label,.nav .header-search .advanced-search-toggle{display:none!important}
 .nav .header-search .voice-search-toggle{display:none!important;flex:0 0 34px!important;width:34px!important;height:34px!important;align-items:center!important;justify-content:center!important;padding:0!important;border:0!important;border-radius:9px!important;background:#173c69!important;color:#fff!important}
 .nav .header-search .voice-search-toggle svg{width:20px!important;height:20px!important;fill:none!important;stroke:currentColor!important;stroke-width:2!important}
-.nav .nav-inner>#searchLocallyBtn{grid-area:local!important;display:none!important;align-items:center!important;justify-content:center!important;flex:0 0 38px!important;width:38px!important;min-width:38px!important;height:38px!important;min-height:38px!important;margin:0!important;padding:0!important;border:1px solid #dce8e3!important;border-radius:11px!important;background:#e8f6f1!important;color:#173c69!important;font-size:0!important}
+.nav .nav-inner>#searchLocallyBtn{grid-area:local!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 38px!important;width:38px!important;min-width:38px!important;height:38px!important;min-height:38px!important;margin:0!important;padding:0!important;border:1px solid #dce8e3!important;border-radius:11px!important;background:#e8f6f1!important;color:#173c69!important;font-size:0!important}
 .nav .nav-inner>#searchLocallyBtn svg{width:19px!important;height:19px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important}
 .nav .nav-inner>.links{grid-area:links!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:8px!important;min-width:0!important;margin:0!important;white-space:nowrap!important}
 .nav .links .top-page-link{display:none!important}
@@ -31,7 +31,7 @@
 .nav.is-scrolled .brand-wordmark{font-size:17px!important}
 .nav.is-scrolled .header-search{height:38px!important;min-height:38px!important}
 @media(max-width:900px){
- .nav>.nav-inner{width:calc(100% - 24px)!important;min-height:94px!important;padding:7px 0!important;grid-template-columns:minmax(0,1fr) max-content!important;grid-template-areas:"brand links" "search search"!important;gap:7px 8px!important}
+ .nav>.nav-inner{width:calc(100% - 24px)!important;min-height:94px!important;padding:7px 0!important;grid-template-columns:minmax(0,1fr) max-content!important;grid-template-areas:"brand links" "search local"!important;gap:7px 8px!important}
  .nav .brand-mark{width:29px!important;height:29px!important;flex-basis:29px!important}
  .nav .brand-wordmark{font-size:16px!important;letter-spacing:-.4px!important}
  .nav .header-search{height:39px!important;min-height:39px!important;gap:6px!important;padding:2px 7px 2px 9px!important;border-radius:11px!important}
