@@ -1,0 +1,50 @@
+/* Nearestor shared compact marketplace header */
+.nav,.site-header{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.98);border-bottom:1px solid #e5eaf0;box-shadow:0 2px 10px rgba(23,60,105,.06);backdrop-filter:blur(12px)}
+.nav-inner,.site-header-inner{width:min(1120px,calc(100% - 28px));min-height:62px;height:auto;margin:0 auto;display:flex;align-items:center;gap:12px;flex-wrap:nowrap}
+.nav-inner>.brand,.site-brand{order:1;flex:0 0 38px;width:38px;min-width:38px;display:flex;align-items:center;justify-content:flex-start}
+.nav .brand-mark,.site-brand img{width:34px;height:34px;object-fit:contain}
+.nav .brand-wordmark,.nav .brand>span:last-child{display:none!important}
+.nav-inner>.header-search-wrap,.site-search{order:2;flex:1 1 auto;width:auto;min-width:0;max-width:none;margin:0}
+.nav .header-search,.site-search{height:40px;min-height:40px;display:flex;align-items:center;gap:7px;padding:3px 6px 3px 10px;border:1px solid #dfe6eb;border-radius:12px;background:#f8fafb;box-shadow:none}
+.nav .header-search input,.site-search input{min-width:0;width:100%;height:32px;font-size:13px}
+.nav .header-search .ai-search-label,.nav .header-search .voice-search-toggle{display:none!important}
+.nav .header-search .advanced-search-toggle{display:none!important}
+.nav-inner>#searchLocallyBtn,.site-local{order:3;display:none;flex:0 0 38px;width:38px;min-width:38px;height:38px;min-height:38px;align-items:center;justify-content:center;padding:0;border:1px solid #dce8e3;border-radius:11px;background:#e8f6f1;color:#173c69;font-size:0}
+.nav.is-scrolled .nav-inner>#searchLocallyBtn,.site-header.is-scrolled .site-local{display:inline-flex}
+.nav-inner>#searchLocallyBtn svg{width:19px;height:19px}
+.nav-inner>.links,.site-header .language-picker{order:4;display:flex;flex:0 0 auto;align-items:center;gap:7px;margin-left:0}
+.nav .links .top-page-link,.site-header .links{display:none!important}
+.nav .guest-language-control,.site-header .language-picker{flex:0 0 auto}
+.nav .guest-language-control button,.site-header .language-picker button{min-height:36px;padding:5px 8px;font-size:11px}
+.nav .auth-open-btn{min-width:38px;height:38px;padding:0 9px;white-space:nowrap}
+.site-header .site-local{white-space:nowrap}
+.site-header-inner{gap:10px}
+.site-search button{padding:6px 9px;font-size:11px}
+@media(max-width:760px){
+ .nav-inner,.site-header-inner{width:calc(100% - 24px);min-height:54px;height:54px;padding:0;gap:7px;flex-wrap:nowrap}
+ .nav-inner>.brand,.site-brand{flex:0 0 32px;width:32px;min-width:32px}
+ .nav .brand-mark,.site-brand img{width:30px;height:30px}
+ .nav-inner>.header-search-wrap{flex:1 1 0;min-width:0;width:auto;max-width:none}
+ .nav .header-search,.site-search{height:38px;min-height:38px;gap:5px;padding:2px 4px 2px 8px;border-radius:11px}
+ .nav .header-search>svg,.site-search>svg{width:16px;height:16px;flex:0 0 16px}
+ .nav .header-search input,.site-search input{height:30px;font-size:11px}
+ .nav .header-search input::placeholder{font-size:10px}
+ .nav .header-search .voice-search-toggle{display:none!important}
+ .nav-inner>.links,.site-header .language-picker{gap:4px}
+ .nav .guest-language-control button,.site-header .language-picker button{height:34px;min-height:34px;padding:4px 6px;font-size:9px}
+ .nav .guest-language-control button svg{width:17px;height:17px}
+ .nav .auth-open-btn{height:34px;min-width:34px;padding:0 7px;font-size:10px;gap:4px}
+ .nav .auth-open-btn svg{width:17px;height:17px}
+ .nav-inner>#searchLocallyBtn,.site-local{flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;border-radius:9px}
+ .nav-inner>#searchLocallyBtn svg{width:17px;height:17px}
+ .site-search button{display:none}
+ .site-header .language-picker button[data-lang="ml"],.site-header .language-picker button[data-lang="hi"]{display:none}
+ .nav.is-scrolled .nav-inner,.site-header.is-scrolled .site-header-inner{min-height:48px;height:48px;gap:5px}
+ .nav.is-scrolled .brand-mark,.site-header.is-scrolled .site-brand img{width:27px;height:27px}
+ .nav.is-scrolled .nav-inner>.brand,.site-header.is-scrolled .site-brand{flex-basis:28px;width:28px;min-width:28px}
+ .nav.is-scrolled .nav-inner>.header-search-wrap{flex:1 1 0;min-width:0}
+ .nav.is-scrolled .header-search,.site-header.is-scrolled .site-search{height:34px;min-height:34px}
+ .nav.is-scrolled .header-search input,.site-header.is-scrolled .site-search input{height:28px}
+ .nav.is-scrolled .guest-language-control button,.nav.is-scrolled .auth-open-btn{height:30px;min-height:30px}
+ .nav.is-scrolled .nav-inner>#searchLocallyBtn,.site-header.is-scrolled .site-local{flex-basis:30px;width:30px;min-width:30px;height:30px;min-height:30px}
+}
