@@ -91,7 +91,49 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 <link rel="stylesheet" href="/assets/site-header.css?v=7"></head>
 <body><script src="/assets/site-header.js?v=3"></script>
 <header class="top"><div class="wrap toolbar-row"><strong>Provider dashboard</strong><div class="nav-actions"><button id="refreshBtn" class="btn soft refresh-icon-btn" type="button" aria-label="Refresh dashboard" title="Refresh dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"/></svg></button><span id="refreshMessage" class="refresh-message" role="status" aria-live="polite"></span><a href="/account-switch.html" class="btn outline" style="text-decoration:none">Switch account</a><button id="signOut" class="btn outline">Sign out</button></div></div></header>
-<main class="wrap main">
+
+<section id="driverOnboardingGate" hidden style="max-width:900px;margin:30px auto;padding:22px">
+ <div class="panel">
+  <div class="eyebrow">Nearestor · Driver verification</div><h1 style="margin:6px 0">Complete your driver profile</h1>
+  <p class="muted">Submit your details and documents. Your provider dashboard unlocks after Nearestor verifies your application.</p>
+  <div id="driverGateStatus" class="muted" aria-live="polite">Loading your application…</div>
+  <form id="driverOnboardingForm">
+   <div class="field"><label for="driverServiceType">Service type</label><select id="driverServiceType" name="service_type" required><option value="">Choose service</option><option value="taxi_driver">Taxi Driver</option><option value="auto_rickshaw_driver">Auto Rickshaw Driver</option><option value="hire_a_driver">Hire a Driver</option></select></div>
+   <h2>Personal details</h2><div class="settings-grid">
+    <div class="field"><label>Full legal name</label><input name="full_name" required maxlength="120"></div>
+    <div class="field"><label>Mobile number</label><input name="mobile" required type="tel" maxlength="25"></div>
+    <div class="field"><label>Email</label><input name="email" type="email" required maxlength="200"></div>
+    <div class="field"><label>Date of birth</label><input name="date_of_birth" type="date" required></div>
+    <div class="field"><label>Address / locality</label><input name="address" required maxlength="300"></div>
+    <div class="field"><label>Years of driving experience</label><input name="experience_years" type="number" min="0" max="70" required></div>
+    <div class="field"><label>Languages spoken</label><input name="languages" required placeholder="Malayalam, English"></div>
+    <div class="field"><label>Driving licence number</label><input name="licence_number" required maxlength="60"></div>
+    <div class="field"><label>Driving licence expiry</label><input name="licence_expiry" type="date" required></div>
+   </div>
+   <h2>Vehicle details <span class="muted">(required for taxi and auto drivers)</span></h2>
+   <div id="driverVehicleFields" class="settings-grid">
+    <div class="field"><label>Vehicle type</label><input name="vehicle_type" maxlength="80"></div>
+    <div class="field"><label>Registration number</label><input name="registration_number" maxlength="30"></div>
+    <div class="field"><label>Make and model</label><input name="make_model" maxlength="100"></div>
+    <div class="field"><label>Manufacturing year</label><input name="vehicle_year" type="number" min="1980" max="2035"></div>
+    <div class="field"><label>Insurance expiry</label><input name="insurance_expiry" type="date"></div>
+    <div class="field"><label>Permit expiry</label><input name="permit_expiry" type="date"></div>
+    <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"></div>
+   </div>
+   <h2>Verification documents</h2><p class="muted">Upload clear JPG, PNG or PDF files. Maximum 2 MB each.</p>
+   <div class="settings-grid">
+    <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required></div>
+    <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required></div>
+    <div class="field driver-vehicle-doc"><label>Vehicle RC *</label><input type="file" name="rc_document" accept="image/*,.pdf"></div>
+    <div class="field driver-vehicle-doc"><label>Insurance document *</label><input type="file" name="insurance_document" accept="image/*,.pdf"></div>
+    <div class="field driver-vehicle-doc"><label>Permit document *</label><input type="file" name="permit_document" accept="image/*,.pdf"></div>
+    <div class="field driver-vehicle-doc"><label>Fitness certificate (where applicable)</label><input type="file" name="fitness_document" accept="image/*,.pdf"></div>
+   </div>
+   <div class="actions"><button class="btn primary" id="saveDriverOnboarding" type="submit">Save and submit for verification</button><span id="driverSaveStatus" class="muted" aria-live="polite"></span></div>
+  </form>
+ </div>
+</section>
+\n<main class="wrap main">
 <section class="welcome"><div><div class="eyebrow">NEARESTOR PROVIDER WORKSPACE</div><h1 id="greeting">Loading your dashboard…</h1><p class="sub">Manage customer requests, coordinate job details and agree on payment here.</p></div><button class="btn primary" id="jumpBookings">View bookings ↓</button></section><nav class="dashboard-tabs" aria-label="Provider workspace sections"><button type="button" data-dashboard-tab="instantRequests" class="active" aria-current="page">Instant Requests</button><button type="button" data-dashboard-tab="bookings">Customer Bookings</button><button type="button" data-dashboard-tab="bookingHistory">Booking History</button><button type="button" data-dashboard-tab="reviews">Reviews</button></nav><section class="panel availability-workspace" id="availabilityPanel" aria-label="Available Now activation"><div class="availability-heading"><div><strong class="availability-title">🚕 Available Now</strong><div id="availabilityState" aria-live="polite" style="font-size:11px;font-weight:700;color:#087b3c;margin-top:3px">Checking…</div><small id="availabilityTimer" class="muted" style="font-size:11px">30-minute auto-off</small></div></div><div class="availability-pricing" aria-label="Activation price breakdown"><div class="availability-price-row"><span>Activation fee</span><strong>₹5.00</strong></div><div class="availability-price-row availability-discount"><span>Promotional discount</span><strong>−₹5.00</strong></div><div class="availability-price-row total"><span>Amount payable</span><strong>₹0.00</strong></div></div><div id="availabilityNotice" class="availability-notice" role="status" aria-live="polite"></div><button class="btn primary" id="availabilityToggle" type="button">Turn Available ON</button></section>
 <div id="pageError" hidden class="error"></div>
 <div class="layout">
