@@ -123,7 +123,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
     <div class="field"><label>Driving licence number</label><input name="licence_number" required maxlength="60"></div>
     <div class="field"><label>Driving licence expiry</label><input name="licence_expiry" type="date" required></div>
    </div>
-   <h2>Vehicle details <span class="muted">(required for taxi and auto drivers)</span></h2>
+   <h2 id="driverVehicleHeading" hidden>Vehicle details <span class="muted">(required for taxi and auto drivers)</span></h2>
    <div id="driverVehicleFields" class="settings-grid">
     <div class="field"><label>Vehicle type</label><input name="vehicle_type" maxlength="80"></div>
     <div class="field"><label>Registration number</label><input name="registration_number" maxlength="30"></div>
@@ -470,7 +470,8 @@ $('refreshBtn').addEventListener('click',refreshDashboard);$('jumpBookings').add
 $('signOut').addEventListener('click',async()=>{try{await jsonFetch('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/provider/login.html';});
 
 function updateDriverVehicleFields(){
- const type=$('driverServiceType').value,needed=type!=='hire_a_driver';
+ const type=$('driverServiceType').value,needed=['taxi_driver','auto_rickshaw_driver'].includes(type);
+ $('driverVehicleHeading').hidden=!needed;
  $('driverVehicleFields').hidden=!needed;
  document.querySelectorAll('.driver-vehicle-doc').forEach(el=>el.hidden=!needed);
  ['vehicle_type','registration_number','make_model','vehicle_year','rc_expiry','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
