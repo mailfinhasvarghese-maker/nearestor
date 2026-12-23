@@ -197,6 +197,33 @@ async function getAccount(request, db) {
   return account;
 }
 
+function indiaDateOnly(){
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const value=type=>parts.find(part=>part.type===type)?.value||"";
+  return value("year")+"-"+value("month")+"-"+value("day");
+}
+function isValidDateOnly(value){
+  const text=String(value||"");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return false;
+  const date=new Date(text+"T00:00:00.000Z");
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===text;
+}
+function driverDocumentExpiryIssues(type,personal,vehicle,documents){
+  const today=indiaDateOnly(),issues=[];
+  const check=(value,label,required=true)=>{
+    if(!value){if(required)issues.push(label+" expiry date is missing.");return;}
+    if(!isValidDateOnly(value)){issues.push(label+" expiry date is invalid.");return;}
+    if(String(value)<today)issues.push(label+" has expired.");
+  };
+  check(personal.licence_expiry,"Driving licence");
+  if(type!=="hire_a_driver"){
+    check(vehicle.insurance_expiry,"Vehicle insurance");
+    check(vehicle.permit_expiry,"Vehicle permit");
+    if(documents?.fitness_document?.object_key&&!vehicle.fitness_expiry)issues.push("Fitness certificate expiry date is missing.");
+    else if(vehicle.fitness_expiry)check(vehicle.fitness_expiry,"Fitness certificate",false);
+  }
+  return issues;
+}
 async function providerDriverVerificationRequired(account, db) {
   const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
   const slug=String(category?.slug||"").toLowerCase();
@@ -207,8 +234,7 @@ async function providerDriverVerificationRequired(account, db) {
   try{personal=JSON.parse(application.personal_json||"{}");vehicle=JSON.parse(application.vehicle_json||"{}");documents=JSON.parse(application.documents_json||"{}");}catch(e){return true;}
   const required=application.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
   if(required.some(key=>!documents[key]?.object_key))return true;
-  if(!String(personal.licence_expiry||"")||String(personal.licence_expiry)<new Date().toISOString().slice(0,10))return true;
-  if(application.service_type!=="hire_a_driver"&&["insurance_expiry","permit_expiry"].some(key=>!String(vehicle[key]||"")||String(vehicle[key])<new Date().toISOString().slice(0,10)))return true;
+  if(driverDocumentExpiryIssues(application.service_type,personal,vehicle,documents).length)return true;
   return false;
 }
 
@@ -528,9 +554,11 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account||account.role!=="provider"||!account.provider_id)return respond({error:"Sign in with a provider account."},401);
         const row=await env.DB.prepare("SELECT service_type,personal_json,vehicle_json,documents_json,status,review_note,submitted_at,verified_at,updated_at FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
-        if(!row)return respond({application:null});
+        if(!row)return respond({application:null,requires_verification:true,expiry_issues:[]});
         let personal={},vehicle={},documents={};try{personal=JSON.parse(row.personal_json||"{}");vehicle=JSON.parse(row.vehicle_json||"{}");documents=JSON.parse(row.documents_json||"{}");}catch(e){}
-        return respond({application:{...row,personal,vehicle,documents}});
+        const expiryIssues=driverDocumentExpiryIssues(row.service_type,personal,vehicle,documents);
+        const requiresVerification=await providerDriverVerificationRequired(account,env.DB);
+        return respond({application:{...row,personal,vehicle,documents,expiry_issues:expiryIssues},requires_verification:requiresVerification,expiry_issues:expiryIssues});
       }
       if (path === "/api/provider/driver-onboarding" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
@@ -541,10 +569,21 @@ export default {
         for(const key of required)if(!String(p[key]||"").trim())return respond({error:"Complete all required personal and licence details."},400);
         if(!/^\S+@\S+\.\S+$/.test(String(p.email)))return respond({error:"Enter a valid email address."},400);
         if(type!=="hire_a_driver")for(const key of ["vehicle_type","registration_number","make_model","vehicle_year","insurance_expiry","permit_expiry"])if(!String(v[key]||"").trim())return respond({error:"Complete all required vehicle and document expiry details."},400);
-        const current=await env.DB.prepare("SELECT documents_json,status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
-        if(current&&["submitted","under_review","verified"].includes(current.status))return respond({error:"Your application is already submitted and cannot be edited while it is being reviewed."},409);
-        let docs={};try{docs=JSON.parse(current?.documents_json||"{}");}catch(e){}
+        if(body.document_consent!==true)return respond({error:"Please read and accept the document upload consent before uploading documents."},400);
+        const current=await env.DB.prepare("SELECT service_type,personal_json,vehicle_json,documents_json,status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
+        let previousPersonal={},previousVehicle={},previousDocs={};try{previousPersonal=JSON.parse(current?.personal_json||"{}");previousVehicle=JSON.parse(current?.vehicle_json||"{}");previousDocs=JSON.parse(current?.documents_json||"{}");}catch(e){}
+        if(current&&["submitted","under_review"].includes(current.status))return respond({error:"Your application is already submitted and cannot be edited while it is being reviewed."},409);
         const incoming=body.documents||{};
+        const previousMandatory=current?.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
+        const previousDocumentsMissing=previousMandatory.some(key=>!previousDocs[key]?.object_key);
+        if(current?.status==="verified"&&!previousDocumentsMissing&&!driverDocumentExpiryIssues(current.service_type,previousPersonal,previousVehicle,previousDocs).length)return respond({error:"Your verified documents are still valid. You do not need to resubmit them yet."},409);
+        const mandatory=type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
+        for(const key of mandatory)if(!incoming[key]?.data_url)return respond({error:"Please capture a new face photo and upload every required current document before resubmitting."},400);
+        const expiryIssues=driverDocumentExpiryIssues(type,p,v,{fitness_document:incoming.fitness_document||previousDocs.fitness_document});
+        if(expiryIssues.length)return respond({error:"Correct the document expiry details before submitting: "+expiryIssues.join(" ")},400);
+        if(incoming.fitness_document&&!String(v.fitness_expiry||"").trim())return respond({error:"Enter the fitness certificate expiry date when uploading that document."},400);
+        let docs={};try{docs=JSON.parse(current?.documents_json||"{}");}catch(e){}
+        docs.document_consent={accepted:true,accepted_at:new Date().toISOString(),version:"driver-document-consent-v1"};
         for(const [key,item] of Object.entries(incoming)){
           if(!["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(key))continue;
           const match=String(item?.data_url||"").match(/^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/i);
@@ -558,7 +597,6 @@ export default {
           await env.IMAGES.put(keyPath,bytes,{httpMetadata:{contentType:match[1]}});
           docs[key]={name:String(item.name||key).slice(0,160),object_key:keyPath,content_type:match[1],uploaded_at:new Date().toISOString()};
         }
-        const mandatory=type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
         for(const key of mandatory)if(!docs[key])return respond({error:"Upload all required verification documents before submitting."},400);
         const status=body.submit===true?"submitted":"draft";
         await env.DB.prepare("INSERT INTO provider_driver_onboarding(provider_id,service_type,personal_json,vehicle_json,documents_json,status,submitted_at,updated_at) VALUES(?,?,?,?,?,?,CASE WHEN ?='submitted' THEN CURRENT_TIMESTAMP ELSE NULL END,CURRENT_TIMESTAMP) ON CONFLICT(provider_id) DO UPDATE SET service_type=excluded.service_type,personal_json=excluded.personal_json,vehicle_json=excluded.vehicle_json,documents_json=excluded.documents_json,status=excluded.status,submitted_at=excluded.submitted_at,updated_at=CURRENT_TIMESTAMP").bind(account.provider_id,type,JSON.stringify(p),JSON.stringify(type==="hire_a_driver"?{}:v),JSON.stringify(docs),status,status).run();
@@ -1663,10 +1701,10 @@ export default {
         const applications=(result.results||[]).map(row=>{
           let personal={},vehicle={},documents={};
           try{personal=JSON.parse(row.personal_json||"{}");vehicle=JSON.parse(row.vehicle_json||"{}");documents=JSON.parse(row.documents_json||"{}");}catch(e){}
-          const safeDocuments={};
-          for(const [name,doc] of Object.entries(documents))safeDocuments[name]={name:doc?.name||name,content_type:doc?.content_type||"",uploaded_at:doc?.uploaded_at||"",available:!!doc?.object_key};
+          const safeDocuments={},documentConsent=documents.document_consent||null;
+          for(const [name,doc] of Object.entries(documents)){if(name==="document_consent")continue;safeDocuments[name]={name:doc?.name||name,content_type:doc?.content_type||"",uploaded_at:doc?.uploaded_at||"",available:!!doc?.object_key};}
           const {personal_json,vehicle_json,documents_json,...meta}=row;
-          return {...meta,personal,vehicle,documents:safeDocuments};
+          return {...meta,personal,vehicle,documents:safeDocuments,document_consent:documentConsent};
         });
         return respond({applications});
       }
@@ -1696,10 +1734,9 @@ export default {
           const required=current.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
           for(const key of required)if(!d[key]?.object_key)return respond({error:"Cannot verify: required document missing ("+key+")."},409);
            if(!/^image\/(jpeg|png|webp)$/i.test(String(d.profile_photo?.content_type||"")))return respond({error:"Cannot verify: a valid face profile photo is required."},409);
-          if(!String(p.licence_expiry||"")||String(p.licence_expiry)<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: driving licence is expired or expiry date is missing."},409);
-          if(current.service_type!=="hire_a_driver"){
-            for(const key of ["insurance_expiry","permit_expiry"])if(!String(v[key]||"")||String(v[key])<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: vehicle insurance or permit is expired or missing."},409);
-          }
+          if(d.document_consent?.accepted!==true)return respond({error:"Cannot verify: provider consent to document collection and review is missing."},409);
+          const expiryIssues=driverDocumentExpiryIssues(current.service_type,p,v,d);
+          if(expiryIssues.length)return respond({error:"Cannot verify: "+expiryIssues.join(" ")},409);
         }
         const updated=await env.DB.prepare("UPDATE provider_driver_onboarding SET status=?,review_note=?,verified_at=CASE WHEN ?='verified' THEN CURRENT_TIMESTAMP ELSE NULL END,updated_at=CURRENT_TIMESTAMP WHERE provider_id=?").bind(status,note||null,status,providerId).run();
         if(!updated.meta?.changes)return respond({error:"Application could not be updated."},409);

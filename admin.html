@@ -112,12 +112,15 @@ async function loadDriverApplications(){
       const docHtml=Object.entries(labels).map(([key,label])=>docs[key]?
         '<div class="row"><span class="meta">'+label+' · '+esc(docs[key].name||"Uploaded")+'</span><button class="secondary" data-doc-provider="'+esc(a.provider_id)+'" data-doc-name="'+key+'">View document</button></div>':
         '<div class="meta">'+label+': Not uploaded</div>').join("");
+      const consentHtml=a.document_consent?.accepted?
+        '<p class="meta"><strong>Document consent:</strong> Accepted · '+esc(a.document_consent.accepted_at||"Timestamp unavailable")+' · '+esc(a.document_consent.version||"")+'</p>':
+        '<p class="meta"><strong>Document consent:</strong> Not recorded</p>';
       const vehicleHtml=a.service_type==="hire_a_driver"?"<p class=\"meta\">Vehicle details not required for Hire a Driver.</p>":
         '<p><strong>Vehicle:</strong> '+esc(vehicle.vehicle_type)+' · '+esc(vehicle.make_model)+'<br><strong>Registration:</strong> '+esc(vehicle.registration_number)+'<br><strong>Insurance expiry:</strong> '+esc(vehicle.insurance_expiry)+' · <strong>Permit expiry:</strong> '+esc(vehicle.permit_expiry)+' · <strong>Fitness expiry:</strong> '+esc(vehicle.fitness_expiry||"Not supplied")+'</p>';
       return '<article class="provider"><h2>'+esc(a.personal?.full_name||a.contact_name||"Driver application")+' · '+esc(a.service_type.replaceAll("_"," "))+'</h2>'+
         '<div class="meta">Provider #'+esc(a.provider_id)+' · '+esc(a.business_name)+' · Status: '+esc(a.status)+' · Submitted: '+esc(a.submitted_at||"—")+'</div>'+
         '<p><strong>Phone:</strong> '+esc(personal.mobile)+' · <strong>Email:</strong> '+esc(personal.email)+'<br><strong>DOB:</strong> '+esc(personal.date_of_birth)+' · <strong>Address:</strong> '+esc(personal.address)+'<br><strong>Licence:</strong> '+esc(personal.licence_number)+' · <strong>Expiry:</strong> '+esc(personal.licence_expiry)+'<br><strong>Experience:</strong> '+esc(personal.experience_years)+' years · <strong>Languages:</strong> '+esc(personal.languages)+'</p>'+vehicleHtml+
-        '<h3>Submitted documents</h3>'+docHtml+
+        '<h3>Submitted documents</h3>'+docHtml+consentHtml+
         '<label>Review note</label><input id="driver-note-'+esc(a.provider_id)+'" value="'+esc(a.review_note||"")+'" maxlength="1000" placeholder="Reason for rejection or verification note">'+
         '<div class="actions"><button class="primary" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="verified">Verify & unlock dashboard</button><button class="secondary" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="under_review">Mark under review</button><button class="reject" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="rejected">Reject application</button></div></article>';
     }).join("");
