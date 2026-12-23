@@ -43,7 +43,7 @@
  .nav .guest-language-control>button svg,.nav .auth-open-btn svg{width:18px;height:18px;flex-basis:18px}
  .nav .auth-open-btn{min-width:70px}
  .nav.is-authenticated .auth-open-btn{display:none}
- .nav.is-scrolled .nav-inner{width:calc(100% - 20px);min-height:49px;height:49px;padding:4px 0;grid-template-columns:88px minmax(0,1fr) 32px;grid-template-areas:"brand search local";gap:6px}
+ .nav.is-scrolled .nav-inner{width:calc(100% - 20px);min-height:49px;height:49px;padding:4px 0;grid-template-columns:96px minmax(0,1fr) 32px;grid-template-areas:"brand search local";gap:6px}
  .nav.is-scrolled .brand{gap:5px}
  .nav.is-scrolled .nav-inner>.brand{min-width:0}
  .nav.is-scrolled .brand-mark{width:25px;height:25px;flex-basis:25px}
@@ -62,7 +62,7 @@
  .nav-inner{width:calc(100% - 18px);gap:6px}
  .nav .brand-wordmark{font-size:15px}
  .nav .auth-open-btn{min-width:62px;padding-inline:6px}
- .nav.is-scrolled .nav-inner{grid-template-columns:82px minmax(0,1fr) 30px;gap:5px}
+ .nav.is-scrolled .nav-inner{grid-template-columns:90px minmax(0,1fr) 30px;gap:5px}
  .nav.is-scrolled .brand-wordmark{font-size:13px}
  .nav.is-scrolled .nav-inner>#searchLocallyBtn{width:30px;min-width:30px}
 }
