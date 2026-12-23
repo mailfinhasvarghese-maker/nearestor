@@ -226,9 +226,9 @@ function driverDocumentExpiryIssues(type,personal,vehicle,documents){
   return issues;
 }
 async function providerDriverVerificationRequired(account, db) {
-  const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
-  const slug=String(category?.slug||"").toLowerCase();
-  if(!(slug.includes("taxi")||slug.includes("auto-rickshaw")||slug.includes("driver")))return false;
+  const category=await db.prepare("SELECT c.slug AS category_slug,sc.slug AS subcategory_slug,c.name AS category_name,sc.name AS subcategory_name FROM providers p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN categories sc ON sc.id=p.subcategory_id WHERE p.id=?").bind(account.provider_id).first();
+  const serviceLabels=[category?.category_slug,category?.subcategory_slug,category?.category_name,category?.subcategory_name].map(value=>String(value||"").toLowerCase()).join(" ");
+  if(!(serviceLabels.includes("taxi")||serviceLabels.includes("auto-rickshaw")||serviceLabels.includes("auto rickshaw")||serviceLabels.includes("driver")))return false;
   const application=await db.prepare("SELECT status,service_type,personal_json,vehicle_json,documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
   if(application?.status!=="verified")return true;
   let personal={},vehicle={},documents={};
