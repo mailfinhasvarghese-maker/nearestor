@@ -120,9 +120,9 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
     <div class="field"><label>Permit expiry</label><input name="permit_expiry" type="date"></div>
     <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"></div>
    </div>
-   <h2>Profile photo and verification documents</h2><p class="muted">A clear, recent, front-facing photo of your face only is mandatory. One person only; no group, full-body or vehicle photos. The admin will visually review the photo. Upload JPG, PNG or WebP for the photo; JPG, PNG or PDF for documents. Maximum 2 MB each.</p>
+   <h2>Live face photo and verification documents</h2><p class="muted">You must take a new photo using your device camera. Selecting an existing photo or uploading from the gallery is not allowed. Face the camera directly in good lighting; only your face should be visible. The admin will visually review the captured photo.</p>
+   <div class="field" style="max-width:520px"><label>Live face photo *</label><video id="driverCameraPreview" playsinline autoplay muted style="display:none;width:100%;max-height:360px;object-fit:cover;border-radius:12px;background:#111"></video><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn soft" type="button" id="startDriverCamera">Open camera</button><button class="btn primary" type="button" id="captureDriverPhoto" disabled>Take live photo</button><button class="btn outline" type="button" id="retakeDriverPhoto" hidden>Retake photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
    <div class="settings-grid">
-    <div class="field"><label>Face-only profile photo *</label><input type="file" name="profile_photo" accept="image/jpeg,image/png,image/webp" required></div>
     <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required></div>
     <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required></div>
     <div class="field driver-vehicle-doc"><label>Vehicle RC *</label><input type="file" name="rc_document" accept="image/*,.pdf"></div>
@@ -461,6 +461,27 @@ function updateDriverVehicleFields(){
  ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
  ['rc_document','insurance_document','permit_document'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
 }
+let driverPhotoBlob=null,driverCameraStream=null;
+function stopDriverCamera(){if(driverCameraStream){driverCameraStream.getTracks().forEach(track=>track.stop());driverCameraStream=null;}}
+async function openDriverCamera(){
+ const status=$('driverCameraStatus'),video=$('driverCameraPreview');
+ if(!navigator.mediaDevices?.getUserMedia){status.textContent='Live camera capture is not supported in this browser. Please use a modern browser over HTTPS.';return;}
+ try{stopDriverCamera();driverCameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:1280}}});video.srcObject=driverCameraStream;video.style.display='block';$('driverCapturedPhoto').style.display='none';await video.play();$('captureDriverPhoto').disabled=false;$('startDriverCamera').hidden=true;$('retakeDriverPhoto').hidden=true;status.textContent='Camera is ready. Position your face in the frame and take the photo.';}
+ catch(err){stopDriverCamera();status.textContent=err.name==='NotAllowedError'?'Camera permission was denied. Allow camera access in your browser settings and try again.':'Could not open the camera. Check that your device has a working camera and try again.';}
+}
+$('startDriverCamera').addEventListener('click',openDriverCamera);
+$('retakeDriverPhoto').addEventListener('click',()=>{driverPhotoBlob=null;$('captureDriverPhoto').disabled=true;$('driverCapturedPhoto').style.display='none';openDriverCamera();});
+$('captureDriverPhoto').addEventListener('click',async()=>{
+ const video=$('driverCameraPreview'),canvas=$('driverCameraCanvas'),status=$('driverCameraStatus');
+ if(!driverCameraStream||!video.videoWidth||!video.videoHeight){status.textContent='Open the camera before taking a photo.';return;}
+ const scale=Math.min(1,1280/video.videoWidth),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);canvas.width=width;canvas.height=height;
+ const ctx=canvas.getContext('2d');ctx.drawImage(video,0,0,width,height);
+ driverPhotoBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+ if(!driverPhotoBlob){status.textContent='Could not capture the photo. Please try again.';return;}
+ if(driverPhotoBlob.size>2*1024*1024){status.textContent='Captured photo is too large. Please retake it in better lighting.';driverPhotoBlob=null;return;}
+ $('driverCapturedPhoto').src=URL.createObjectURL(driverPhotoBlob);$('driverCapturedPhoto').style.display='block';video.style.display='none';stopDriverCamera();$('captureDriverPhoto').disabled=true;$('retakeDriverPhoto').hidden=false;$('startDriverCamera').hidden=true;status.textContent='Live photo captured. Retake it if the face is not clear.';
+});
+window.addEventListener('pagehide',stopDriverCamera);
 async function initDriverOnboarding(application){
  const form=$('driverOnboardingForm'),status=$('driverGateStatus');
  if(application){
@@ -480,7 +501,9 @@ async function initDriverOnboarding(application){
    const fd=new FormData(form),personal={},vehicle={},documents={};
    ['full_name','mobile','email','date_of_birth','address','experience_years','languages','licence_number','licence_expiry'].forEach(k=>personal[k]=String(fd.get(k)||'').trim());
    ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry','fitness_expiry'].forEach(k=>vehicle[k]=String(fd.get(k)||'').trim());
-   for(const k of ['profile_photo','identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
+   if(!driverPhotoBlob)throw Error('Take a live face photo with your camera before submitting.');
+   documents.profile_photo={name:'nearestor-live-face-photo.jpg',type:'image/jpeg',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read the captured face photo.'));r.readAsDataURL(driverPhotoBlob);})};
+   for(const k of ['identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
     const file=form.elements[k]?.files?.[0];if(file){if(file.size>2*1024*1024)throw Error(file.name+' exceeds the 2 MB limit.');documents[k]={name:file.name,type:file.type||'application/octet-stream',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read '+file.name));r.readAsDataURL(file);})};}
    }
    const result=await jsonFetch('/api/provider/driver-onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_type:fd.get('service_type'),personal,vehicle,documents,submit:true})});
