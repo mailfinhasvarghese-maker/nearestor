@@ -20,7 +20,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 .quote{border:1px solid var(--line);border-radius:11px;padding:13px;margin-top:10px}.quote.selected{border:2px solid var(--teal);background:#f6fcf9}.quote-head{display:flex;justify-content:space-between;gap:10px}.quote strong{font-size:14px}.price{font-size:19px;font-weight:850;color:var(--navy);white-space:nowrap}.quote small{color:var(--muted)}.quote button{margin-top:10px}
 #quotes{display:none}.muted{color:var(--muted)}.empty{font-size:13px;color:var(--muted);padding:14px 0}.hidden{display:none!important}
 @media(max-width:820px){.layout{grid-template-columns:1fr}.intro h1{font-size:24px}#deliveryMap{height:320px}}
-@media(max-width:520px){.grid{grid-template-columns:1fr}.full{grid-column:auto}.panel{padding:13px}.top{min-height:60px}}
+.address-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.address-column{display:grid;align-content:start;gap:11px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#fbfdfc}.address-column h3{margin:0 0 2px;font-size:14px;color:var(--navy)}.address-column .field{min-width:0}@media(max-width:520px){.grid{grid-template-columns:1fr}.address-columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.address-column{padding:9px;gap:9px}.address-column h3{font-size:12px}.address-column .field label{font-size:10px}.address-column input,.address-column select{min-width:0;padding:9px 7px;font-size:11px}.full{grid-column:auto}.panel{padding:13px}.top{min-height:60px}}
 </style>
 </head>
 <body>
@@ -33,22 +33,25 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <section class="panel">
 <h2>1. Pickup and destination</h2>
 <p class="hint">Search for an address or choose a point directly on the map. Select which location you are placing on the map first.</p>
-<div class="grid">
-<div class="field full"><div class="pickup-choice"><label for="pickupType">Pickup address</label><select id="pickupType"><option value="address">Enter an address</option><option value="business">Choose a shop or restaurant</option></select></div><div id="pickupAddressSearch"><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div><div id="pickupBusinessSearch" class="hidden"><input id="pickupBusinessInput" autocomplete="off" placeholder="Search registered shops and restaurants"><div class="address-list" id="pickupBusinessSuggestions"></div><div class="pickup-business-note">Only approved, active Nearestor shops and restaurants with a saved map location appear here.</div></div></div>
-<div class="field"><label for="pickupPanchayat">Pickup Panchayat</label><select id="pickupPanchayat"><option value="">Loading Panchayats…</option></select></div>
+<div class="address-columns">
+<div class="address-column"><h3>Pickup address</h3>
+<div class="field"><div class="pickup-choice"><label for="pickupType">Pickup source</label><select id="pickupType"><option value="address">Enter an address</option><option value="business">Choose a shop or restaurant</option></select></div><div id="pickupAddressSearch"><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div><div id="pickupBusinessSearch" class="hidden"><input id="pickupBusinessInput" autocomplete="off" placeholder="Search registered shops and restaurants"><div class="address-list" id="pickupBusinessSuggestions"></div><div class="pickup-business-note">Only approved, active Nearestor shops and restaurants with a saved map location appear here.</div></div></div>
 <div class="field"><label for="pickupBuilding">House / building / apartment name *</label><input id="pickupBuilding" maxlength="160" placeholder="House or apartment name" required></div>
 <div class="field"><label for="pickupFloor">Floor number</label><input id="pickupFloor" maxlength="40" placeholder="e.g. 2nd floor"></div>
 <div class="field"><label for="pickupUnit">Flat / room number</label><input id="pickupUnit" maxlength="40" placeholder="e.g. Flat 2B"></div>
 <div class="field"><label for="pickupLocality">Locality / area *</label><input id="pickupLocality" maxlength="120" placeholder="Area or locality" required></div>
-<div class="field full"><label for="pickupLandmark">Nearby landmark</label><input id="pickupLandmark" maxlength="160" placeholder="Nearby shop, junction, school etc."></div>
-<div class="field full"><label for="dropoffAddress">Destination address</label><input id="dropoffAddress" autocomplete="off" placeholder="Search destination location"><div class="address-list" id="dropoffSuggestions"></div></div>
-<div class="field"><label for="dropoffPanchayat">Destination Panchayat</label><select id="dropoffPanchayat"><option value="">Loading Panchayats…</option></select></div>
+<div class="field"><label for="pickupLandmark">Nearby landmark</label><input id="pickupLandmark" maxlength="160" placeholder="Nearby shop, junction, school etc."></div>
+</div>
+<div class="address-column"><h3>Destination address</h3>
+<div class="field"><label for="dropoffAddress">Search destination</label><input id="dropoffAddress" autocomplete="off" placeholder="Search destination location"><div class="address-list" id="dropoffSuggestions"></div></div>
 <div class="field"><label for="dropoffBuilding">House / building / apartment name *</label><input id="dropoffBuilding" maxlength="160" placeholder="House or apartment name" required></div>
 <div class="field"><label for="dropoffFloor">Floor number</label><input id="dropoffFloor" maxlength="40" placeholder="e.g. 2nd floor"></div>
 <div class="field"><label for="dropoffUnit">Flat / room number</label><input id="dropoffUnit" maxlength="40" placeholder="e.g. Flat 2B"></div>
 <div class="field"><label for="dropoffLocality">Locality / area *</label><input id="dropoffLocality" maxlength="120" placeholder="Area or locality" required></div>
-<div class="field full"><label for="dropoffLandmark">Nearby landmark</label><input id="dropoffLandmark" maxlength="160" placeholder="Nearby shop, junction, school etc."></div>
+<div class="field"><label for="dropoffLandmark">Nearby landmark</label><input id="dropoffLandmark" maxlength="160" placeholder="Nearby shop, junction, school etc."></div>
 </div>
+</div>
+<div class="hidden" aria-hidden="true"><select id="pickupPanchayat"><option value="">Automatic area</option></select><select id="dropoffPanchayat"><option value="">Automatic area</option></select></div>
 <div class="map-controls"><button type="button" class="btn soft" id="setPickup">Place pickup pin</button><button type="button" class="btn outline" id="setDropoff">Place destination pin</button><span class="muted" id="mapMode">Choose a location to place on the map.</span></div>
 <div id="deliveryMap" aria-label="Map for selecting pickup and destination"></div>
 <div class="notice">Map distance is calculated using road routing. The map pin and selected Panchayat must match the actual address.</div>
@@ -65,7 +68,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <h2>3. Sender and recipient</h2><p class="hint">Provide contact details for pickup and delivery coordination.</p>
 <div class="grid">
 <div class="field"><label for="senderName">Sender name</label><input id="senderName" maxlength="100" autocomplete="name"></div>
-<div class="field"><label for="senderPhone">Sender mobile</label><input id="senderPhone" type="tel" maxlength="60" autocomplete="tel"></div>
+<div class="field"><label for="senderPhone">Sender mobile</label><input id="senderPhone" type="tel" maxlength="60" autocomplete="tel"></div><div class="field full"><button type="button" class="btn outline" id="addNewSender">＋ Add new sender details</button></div>
 <div class="field"><label for="recipientName">Recipient name</label><input id="recipientName" maxlength="100"></div>
 <div class="field"><label for="recipientPhone">Recipient mobile</label><input id="recipientPhone" type="tel" maxlength="60"></div>
 </div>
@@ -166,6 +169,14 @@ async function unlockDeliveryForAccount(){
   if(!response.ok||!data.account||!["customer","provider"].includes(data.account.role))throw Error("Please sign in with your Nearestor customer account.");
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
   $("accountStatus").textContent="Signed in as "+(data.account.display_name||data.account.email)+". Your delivery requests will be linked to this Nearestor account.";
+  const senderSaved=localStorage.getItem("nearestor-delivery-sender");
+  const senderDetails=senderSaved?(()=>{try{return JSON.parse(senderSaved)}catch(e){return null}})():null;
+  $("senderName").value=senderDetails?.name||data.account.display_name||"";
+  $("senderPhone").value=senderDetails?.phone||data.account.phone||data.account.mobile||data.account.phone_number||"";
+  $("senderName").dataset.accountValue=data.account.display_name||"";
+  $("senderPhone").dataset.accountValue=data.account.phone||data.account.mobile||data.account.phone_number||"";
+  $("addNewSender").textContent=senderDetails?"Use account sender details":"＋ Add new sender details";
+
   $("signInLink").classList.add("hidden");$("myDeliveriesLink").classList.remove("hidden");
   setTimeout(()=>map.invalidateSize(),100);
   loadAreas();
