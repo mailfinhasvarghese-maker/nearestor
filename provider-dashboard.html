@@ -95,7 +95,7 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 <section id="driverOnboardingGate" role="dialog" aria-modal="true" aria-labelledby="driverGateTitle" hidden style="position:fixed;inset:0;z-index:10000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px;background:rgba(9,24,43,.78);backdrop-filter:blur(5px)">
  <div class="panel" style="width:min(900px,100%);margin:auto;max-height:none">
   <div class="eyebrow">Nearestor · Driver verification</div><h1 id="driverGateTitle" style="margin:6px 0">Complete your driver profile</h1>
-  <p class="muted">Submit your details and documents. Your provider dashboard unlocks after Nearestor verifies your application.</p>
+  <p class="muted">Submit your details and documents. Your provider dashboard unlocks after Nearestor verifies your application. Access is automatically paused from the day after a required document expires and resumes only after renewed documents are approved.</p>
   <div id="driverGateStatus" class="muted" aria-live="polite">Loading your application…</div>
   <form id="driverOnboardingForm">
    <div class="field"><label for="driverServiceType">Service type</label><select id="driverServiceType" name="service_type" required><option value="">Choose service</option><option value="taxi_driver">Taxi Driver</option><option value="auto_rickshaw_driver">Auto Rickshaw Driver</option><option value="hire_a_driver">Hire a Driver</option></select></div>
@@ -118,17 +118,18 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
     <div class="field"><label>Manufacturing year</label><input name="vehicle_year" type="number" min="1980" max="2035"></div>
     <div class="field"><label>Insurance expiry</label><input name="insurance_expiry" type="date"></div>
     <div class="field"><label>Permit expiry</label><input name="permit_expiry" type="date"></div>
-    <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"></div>
+    <div class="field"><label>Fitness certificate expiry (if applicable)</label><input name="fitness_expiry" type="date"><small class="muted">Required when you upload a fitness certificate. An entered expiry date is also monitored.</small></div>
    </div>
    <h2>Live face photo and verification documents</h2><p class="muted">You must take a new photo using your device camera. Selecting an existing photo or uploading from the gallery is not allowed. Face the camera directly in good lighting; only your face should be visible. The admin will visually review the captured photo.</p>
-   <div class="field" style="max-width:520px"><label>Live face photo *</label><video id="driverCameraPreview" playsinline autoplay muted style="display:none;width:100%;max-height:360px;object-fit:cover;border-radius:12px;background:#111"></video><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn soft" type="button" id="startDriverCamera">Open camera</button><button class="btn primary" type="button" id="captureDriverPhoto" disabled>Take live photo</button><button class="btn outline" type="button" id="retakeDriverPhoto" hidden>Retake photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
+   <div class="panel" style="background:#f7fafc;margin:12px 0"><label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input id="driverDocumentConsent" type="checkbox" required style="width:auto;margin-top:5px"><span><strong>Document upload consent (required)</strong><br>I consent to Nearestor collecting, securely storing and reviewing my live face photo, identity proof, driving licence and applicable vehicle documents for driver verification and service eligibility. I confirm the documents I submit are mine and the information is accurate. I understand my driver access will be paused when a required document expires and will return only after I submit renewed documents and Nearestor approves them.</span></label></div>
+   <div class="field" style="max-width:520px"><label>Live face photo *</label><video id="driverCameraPreview" playsinline autoplay muted style="display:none;width:100%;max-height:360px;object-fit:cover;border-radius:12px;background:#111"></video><img id="driverCapturedPhoto" alt="Captured face photo preview" style="display:none;width:100%;max-height:360px;object-fit:contain;border-radius:12px;background:#f1f5f9"><canvas id="driverCameraCanvas" hidden></canvas><div class="actions"><button class="btn soft" type="button" id="startDriverCamera" data-consent-required disabled>Open camera</button><button class="btn primary" type="button" id="captureDriverPhoto" data-consent-required disabled>Take live photo</button><button class="btn outline" type="button" id="retakeDriverPhoto" data-consent-required hidden disabled>Retake photo</button></div><p id="driverCameraStatus" class="muted" role="status" aria-live="polite">Camera permission is required. No gallery upload is available.</p></div>
    <div class="settings-grid">
-    <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required></div>
-    <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required></div>
-    <div class="field driver-vehicle-doc"><label>Vehicle RC *</label><input type="file" name="rc_document" accept="image/*,.pdf"></div>
-    <div class="field driver-vehicle-doc"><label>Insurance document *</label><input type="file" name="insurance_document" accept="image/*,.pdf"></div>
-    <div class="field driver-vehicle-doc"><label>Permit document *</label><input type="file" name="permit_document" accept="image/*,.pdf"></div>
-    <div class="field driver-vehicle-doc"><label>Fitness certificate (where applicable)</label><input type="file" name="fitness_document" accept="image/*,.pdf"></div>
+    <div class="field"><label>Identity proof *</label><input type="file" name="identity_document" accept="image/*,.pdf" required data-consent-required disabled></div>
+    <div class="field"><label>Driving licence *</label><input type="file" name="licence_document" accept="image/*,.pdf" required data-consent-required disabled></div>
+    <div class="field driver-vehicle-doc"><label>Vehicle RC *</label><input type="file" name="rc_document" accept="image/*,.pdf" data-consent-required disabled></div>
+    <div class="field driver-vehicle-doc"><label>Insurance document *</label><input type="file" name="insurance_document" accept="image/*,.pdf" data-consent-required disabled></div>
+    <div class="field driver-vehicle-doc"><label>Permit document *</label><input type="file" name="permit_document" accept="image/*,.pdf" data-consent-required disabled></div>
+    <div class="field driver-vehicle-doc"><label>Fitness certificate (where applicable)</label><input type="file" name="fitness_document" accept="image/*,.pdf" data-consent-required disabled></div>
    </div>
    <div class="actions"><button class="btn primary" id="saveDriverOnboarding" type="submit">Save and submit for verification</button><span id="driverSaveStatus" class="muted" aria-live="polite"></span></div>
   </form>
@@ -191,7 +192,7 @@ async function init(){
   const driverCategory=(profileResult.profile?.category_slug||'').toLowerCase();
   if(driverCategory.includes('taxi')||driverCategory.includes('auto-rickshaw')||driverCategory.includes('driver')){
    const onboarding=await jsonFetch('/api/provider/driver-onboarding');
-   if(!onboarding.application||onboarding.application.status!=='verified'){
+   if(!onboarding.application||onboarding.requires_verification){
     $('driverOnboardingGate').hidden=false;
     document.querySelector('header')?.setAttribute('hidden','');
     document.querySelector('main')?.setAttribute('hidden','');
@@ -484,12 +485,18 @@ $('captureDriverPhoto').addEventListener('click',async()=>{
 window.addEventListener('pagehide',stopDriverCamera);
 async function initDriverOnboarding(application){
  const form=$('driverOnboardingForm'),status=$('driverGateStatus');
+ const consent=$('driverDocumentConsent');
+ const syncConsent=()=>form.querySelectorAll('[data-consent-required]').forEach(el=>{el.disabled=!consent.checked;});
+ consent.addEventListener('change',syncConsent);syncConsent();
  if(application){
   const p=application.personal||{},v=application.vehicle||{};
   form.elements.service_type.value=application.service_type||'';
   for(const [k,val] of Object.entries({...p,...v}))if(form.elements[k]&&typeof val==='string')form.elements[k].value=val;
   status.textContent='Application status: '+application.status+'. '+(application.review_note||'');
-  if(['submitted','under_review','verified'].includes(application.status)){
+  if(application.status==='verified'&&(application.expiry_issues||[]).length){
+   status.textContent='Your driver access is paused because '+application.expiry_issues.join(' ')+' Upload current documents, accept the consent and submit again. Admin approval is required to restore access.';
+  }
+  if(['submitted','under_review'].includes(application.status)){
    form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
    status.textContent+=' Your application is awaiting verification.';
   }
@@ -506,7 +513,7 @@ async function initDriverOnboarding(application){
    for(const k of ['identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
     const file=form.elements[k]?.files?.[0];if(file){if(file.size>2*1024*1024)throw Error(file.name+' exceeds the 2 MB limit.');documents[k]={name:file.name,type:file.type||'application/octet-stream',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read '+file.name));r.readAsDataURL(file);})};}
    }
-   const result=await jsonFetch('/api/provider/driver-onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_type:fd.get('service_type'),personal,vehicle,documents,submit:true})});
+   const result=await jsonFetch('/api/provider/driver-onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_type:fd.get('service_type'),personal,vehicle,documents,document_consent:consent.checked,submit:true})});
    out.textContent=result.message||'Application submitted.';
    status.textContent='Application status: '+result.status+'. Your dashboard will unlock after verification.';
    form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
