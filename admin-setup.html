@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Nattukaar — First Admin Setup</title>
+<title>Nearestor — First Admin Setup</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#f4f8f5;color:#17231d;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}.card{width:min(100%,460px);background:white;border:1px solid #dfe8e2;border-radius:18px;padding:28px;box-shadow:0 12px 36px #163b2610}h1{font-size:25px;margin:0 0 8px}p{color:#5c6b62;margin:0 0 18px}.notice{background:#fff8e8;border:1px solid #f0d99b;border-radius:10px;padding:12px;margin:16px 0;font-size:13px}label{display:block;font-weight:650;margin:14px 0 5px}input{width:100%;padding:12px;border:1px solid #cbd8cf;border-radius:9px;font:inherit}button{width:100%;border:0;border-radius:10px;padding:13px;margin-top:20px;background:#176b4d;color:#fff;font-weight:700;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:wait}#status{margin-top:14px;white-space:pre-wrap;font-size:14px}.small{font-size:12px;color:#6b786f;margin-top:16px}
 </style>
 <style id="nattukaar-brand-colours">
-/* Nattukaar brand palette: Navy, Teal and White */
+/* Nearestor brand palette: Navy, Teal and White */
 :root{--brand-navy:#173C69;--brand-teal:#20B486;--brand-white:#FFFFFF}
 body{color:#173C69;background:#F7FAFC}
 button[type=submit],.primary,.btn-primary{background:#173C69!important;color:#fff!important}
@@ -18,7 +18,7 @@ a{color:#20B486}
 </head>
 <body><main class="card">
 <h1>Set up the first admin</h1>
-<p>Create the Nattukaar main administrator account. This setup works only once.</p>
+<p>Create the Nearestor main administrator account. This setup works only once.</p>
 <div class="notice"><strong>Security:</strong> First add the secret named <code>ADMIN_API_KEY</code> in your Cloudflare Worker settings. Enter that secret below only for this one-time setup. Never share it with anyone.</div>
 <form id="setup">
 <label for="name">Full name</label><input id="name" name="display_name" autocomplete="name" required maxlength="100">
@@ -27,7 +27,7 @@ a{color:#20B486}
 <label for="key">One-time setup secret (ADMIN_API_KEY)</label><input id="key" type="password" autocomplete="off" required>
 <button id="submit" type="submit">Create main admin account</button>
 </form><div id="status" role="status" aria-live="polite"></div>
-<div class="small">After successful setup, sign in from the Nattukaar website using your admin email and password. This page does not store your secret.</div>
+<div class="small">After successful setup, sign in from the Nearestor website using your admin email and password. This page does not store your secret.</div>
 </main>
 <script>
 const API="https://api.nearestor.com";
@@ -39,7 +39,7 @@ form.addEventListener("submit",async event=>{
   const response=await fetch(API+"/api/admin/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+secret},body:JSON.stringify({display_name:document.getElementById("name").value.trim(),email:document.getElementById("email").value.trim(),password:document.getElementById("password").value})});
   const data=await response.json().catch(()=>({error:"The server returned an unreadable response."}));
   if(!response.ok)throw new Error(data.error||"Setup failed. Check the secret and try again.");
-  form.reset();status.textContent="Admin account created successfully. Go to the Nattukaar homepage and sign in with your admin email and password.";status.style.color="#176b4d";
+  form.reset();status.textContent="Admin account created successfully. Go to the Nearestor homepage and sign in with your admin email and password.";status.style.color="#176b4d";
  }catch(error){status.textContent=error.message||"Could not reach the server. Check that the latest Worker deployment is complete.";status.style.color="#b42318";}
  finally{button.disabled=false;}
 });
