@@ -193,7 +193,7 @@ async function init(){
   $('providerLanguageSelect').addEventListener('change',async function(){const select=this,status=$('providerLanguageStatus');select.disabled=true;status.textContent='Saving…';try{const result=await jsonFetch('/api/account/language',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:select.value})});account.language=result.language;window.nearestorAccountLanguage=result.language;if(window.nattukaarSetLanguage)window.nattukaarSetLanguage(result.language);status.textContent='Language preference saved.';}catch(err){status.textContent=err.message;select.value=account.language||'en';}finally{select.disabled=false;}});
   const profileResult=await jsonFetch('/api/provider/profile');
   const driverCategory=[profileResult.profile?.category_slug,profileResult.profile?.subcategory_slug,profileResult.profile?.category_name,profileResult.profile?.subcategory_name].filter(Boolean).join(' ').toLowerCase();
-  if(driverCategory.includes('taxi')||driverCategory.includes('auto-rickshaw')||driverCategory.includes('driver')){
+  if(driverCategory.includes('taxi')||driverCategory.includes('auto-rickshaw')||driverCategory.includes('auto rickshaw')||driverCategory.includes('driver')){
    const onboarding=await jsonFetch('/api/provider/driver-onboarding');
    if(!onboarding.application||onboarding.requires_verification){
     $('driverOnboardingGate').hidden=false;
