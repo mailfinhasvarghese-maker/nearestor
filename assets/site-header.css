@@ -26,7 +26,7 @@
 .nav .guest-language-menu button{display:block;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#173c69;text-align:left;font-size:13px}
 .nav .guest-language-menu button:hover{background:#f0f7f4}
 .nav.is-scrolled{box-shadow:0 3px 14px rgba(23,60,105,.12)}
-.nav.is-scrolled .nav-inner{grid-template-columns:auto minmax(0,1fr) 38px;grid-template-areas:"brand search local";min-height:52px;padding:5px 0;gap:10px}
+.nav.is-scrolled .nav-inner{grid-template-columns:auto minmax(0,1fr) 38px auto;grid-template-areas:"brand search local links";min-height:52px;padding:5px 0;gap:10px}
 .nav.is-scrolled .nav-inner>#searchLocallyBtn{display:inline-flex}
 .nav.is-scrolled .brand-mark{width:30px;height:30px;flex-basis:30px}
 .nav.is-scrolled .brand-wordmark{font-size:17px}
