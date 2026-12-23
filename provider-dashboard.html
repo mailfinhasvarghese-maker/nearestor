@@ -438,6 +438,44 @@ function bindActions(){
 async function refreshDashboard(){const btn=$('refreshBtn'),message=$('refreshMessage');btn.disabled=true;btn.setAttribute('aria-busy','true');message.textContent='';const results=await Promise.allSettled([loadProfile(),loadProviderPhotos(),loadBookings(),loadInstantRequests(),loadAvailability()]);const failed=results.filter(x=>x.status==='rejected').length;btn.disabled=false;btn.removeAttribute('aria-busy');message.textContent=failed?'Refresh incomplete':'Refreshed';$('lastUpdated').textContent=failed?'Some sections could not refresh':'All sections updated just now';}
 $('refreshBtn').addEventListener('click',refreshDashboard);$('jumpBookings').addEventListener('click',()=>$('bookings').scrollIntoView({behavior:'smooth'}));
 $('signOut').addEventListener('click',async()=>{try{await jsonFetch('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';});
+
+function updateDriverVehicleFields(){
+ const type=$('driverServiceType').value,needed=type!=='hire_a_driver';
+ $('driverVehicleFields').hidden=!needed;
+ document.querySelectorAll('.driver-vehicle-doc').forEach(el=>el.hidden=!needed);
+ ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
+ ['rc_document','insurance_document','permit_document'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
+}
+async function initDriverOnboarding(application){
+ const form=$('driverOnboardingForm'),status=$('driverGateStatus');
+ if(application){
+  const p=application.personal||{},v=application.vehicle||{};
+  form.elements.service_type.value=application.service_type||'';
+  for(const [k,val] of Object.entries({...p,...v}))if(form.elements[k]&&typeof val==='string')form.elements[k].value=val;
+  status.textContent='Application status: '+application.status+'. '+(application.review_note||'');
+  if(['submitted','under_review','verified'].includes(application.status)){
+   form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
+   status.textContent+=' Your application is awaiting verification.';
+  }
+ }
+ updateDriverVehicleFields();$('driverServiceType').addEventListener('change',updateDriverVehicleFields);
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();const btn=$('saveDriverOnboarding'),out=$('driverSaveStatus');btn.disabled=true;out.textContent='Uploading documents and saving…';
+  try{
+   const fd=new FormData(form),personal={},vehicle={},documents={};
+   ['full_name','mobile','email','date_of_birth','address','experience_years','languages','licence_number','licence_expiry'].forEach(k=>personal[k]=String(fd.get(k)||'').trim());
+   ['vehicle_type','registration_number','make_model','vehicle_year','insurance_expiry','permit_expiry','fitness_expiry'].forEach(k=>vehicle[k]=String(fd.get(k)||'').trim());
+   for(const k of ['identity_document','licence_document','rc_document','insurance_document','permit_document','fitness_document']){
+    const file=form.elements[k]?.files?.[0];if(file){if(file.size>2*1024*1024)throw Error(file.name+' exceeds the 2 MB limit.');documents[k]={name:file.name,type:file.type||'application/octet-stream',data_url:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(Error('Could not read '+file.name));r.readAsDataURL(file);})};}
+   }
+   const result=await jsonFetch('/api/provider/driver-onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_type:fd.get('service_type'),personal,vehicle,documents,submit:true})});
+   out.textContent=result.message||'Application submitted.';
+   status.textContent='Application status: '+result.status+'. Your dashboard will unlock after verification.';
+   form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
+  }catch(err){out.textContent=err.message;btn.disabled=false;}
+ });
+}
+
 init();
 </script><script src="/nattukaar-i18n.js"></script>
 </body>
