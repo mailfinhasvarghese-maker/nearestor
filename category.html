@@ -1122,24 +1122,20 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
       <svg class="brand-mark" viewBox="0 0 40 40" role="img" aria-label="Nearestor"><path d="M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z" fill="#20B486"/><path d="M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z" fill="#fff"/></svg>
       <span class="brand-wordmark">Nearestor</span>
     </a>
-    <button class="btn outline search-locally-btn" id="searchLocallyBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Search Locally</span></button>
+    <button class="btn outline search-locally-btn" id="searchLocallyBtn" type="button" aria-label="Search locally" title="Search locally"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Search Locally</span></button>
     <div class="header-search-wrap">
-      <form class="header-search" id="headerSearchForm" role="search" aria-label="AI-powered service search">
-        <span class="ai-search-label"><span class="ai-sparkle">✦</span> AI SEARCH</span>
+      <form class="header-search" id="headerSearchForm" role="search" aria-label="Search Nearestor services">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7"></circle><path d="m16 16 5 5"></path></svg>
-        <span class="header-search-input-wrap"><input id="headerSearchInput" type="search" placeholder="Try “Auto Rickshaw” near me" aria-label="Search services, providers or locations" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="headerSearchSuggestions"><span class="rotating-search-placeholder" id="rotatingSearchPlaceholder" aria-hidden="true"></span></span>
-        <button class="voice-search-toggle" id="voiceSearchToggle" type="button" aria-label="Search by voice" title="Search by voice" aria-pressed="false" onclick="startVoiceSearch();return false;"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"></path></svg></button>
+        <span class="header-search-input-wrap"><input id="headerSearchInput" type="search" placeholder="Search services or providers" aria-label="Search services, providers or locations" autocomplete="off"><span class="rotating-search-placeholder" id="rotatingSearchPlaceholder" aria-hidden="true"></span></span>
+        <button class="voice-search-toggle" id="voiceSearchToggle" type="button" aria-label="Search by voice" title="Search by voice" aria-pressed="false" onclick="if(window.startVoiceSearch){startVoiceSearch();}return false;"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"></path></svg></button>
         <button class="advanced-search-toggle" id="advancedSearchToggle" type="button" aria-label="Advanced search" title="Advanced search" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg></button>
       </form>
       <div id="headerSearchSuggestions" role="listbox" class="header-search-suggestions"></div>
     </div>
-    <nav class="links" aria-label="Main navigation and account">
-      <a class="top-page-link" href="/categories.html">Categories</a>
-      <a class="top-page-link" href="/account.html">Account</a>
-      <a class="top-page-link" href="/orders.html">Orders</a>
+    <nav class="links" aria-label="Language and account">
       <div class="guest-language-control" id="guestLanguageControl">
-        <button type="button" id="guestLanguageButton" aria-label="Change language" title="Change language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span id="guestLanguageLabel">English</span></button>
-        <div class="guest-language-menu" id="guestLanguageMenu" hidden><button type="button" data-guest-language="en">English</button><button type="button" data-guest-language="ml">മലയാളം</button><button type="button" data-guest-language="hi">हिन्दी</button></div>
+        <button type="button" id="guestLanguageButton" aria-label="Change language" title="Change language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span id="guestLanguageLabel">EN</span></button>
+        <div class="guest-language-menu" id="guestLanguageMenu" hidden><button type="button" data-lang="en" data-guest-language="en">English</button><button type="button" data-lang="ml" data-guest-language="ml">മലയാളം</button><button type="button" data-lang="hi" data-guest-language="hi">हिन्दी</button></div>
       </div>
       <button class="auth-open-btn" id="authOpen" type="button" aria-label="Login" title="Login"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg><span id="authButtonLabel">Login</span></button>
     </nav>
