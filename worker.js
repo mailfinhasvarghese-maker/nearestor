@@ -201,8 +201,15 @@ async function providerDriverVerificationRequired(account, db) {
   const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
   const slug=String(category?.slug||"").toLowerCase();
   if(!(slug.includes("taxi")||slug.includes("auto-rickshaw")||slug.includes("driver")))return false;
-  const application=await db.prepare("SELECT status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
-  return application?.status!=="verified";
+  const application=await db.prepare("SELECT status,service_type,personal_json,vehicle_json,documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
+  if(application?.status!=="verified")return true;
+  let personal={},vehicle={},documents={};
+  try{personal=JSON.parse(application.personal_json||"{}");vehicle=JSON.parse(application.vehicle_json||"{}");documents=JSON.parse(application.documents_json||"{}");}catch(e){return true;}
+  const required=application.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
+  if(required.some(key=>!documents[key]?.object_key))return true;
+  if(!String(personal.licence_expiry||"")||String(personal.licence_expiry)<new Date().toISOString().slice(0,10))return true;
+  if(application.service_type!=="hire_a_driver"&&["insurance_expiry","permit_expiry"].some(key=>!String(vehicle[key]||"")||String(vehicle[key])<new Date().toISOString().slice(0,10)))return true;
+  return false;
 }
 
 async function getDeliveryMembership(request, db) {
@@ -327,6 +334,15 @@ export default {
 
     const respond = (data, status = 200) =>
       new Response(JSON.stringify(data), { status, headers });
+
+    // Enforce verification at the API boundary. Locked providers may only use onboarding
+    // and the read-only profile lookup needed to identify their service category.
+    if(path.startsWith("/api/provider/") && path!=="/api/provider/driver-onboarding" && !(path==="/api/provider/profile"&&request.method==="GET")){
+      const providerAccount=await getAccount(request,env.DB);
+      if(providerAccount?.role==="provider"&&providerAccount.provider_id&&await providerDriverVerificationRequired(providerAccount,env.DB)){
+        return respond({error:"Provider verification required. Upload your face photo and required documents, submit your application, and wait for admin approval.",code:"PROVIDER_VERIFICATION_REQUIRED"},403);
+      }
+    }
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
@@ -530,9 +546,10 @@ export default {
         let docs={};try{docs=JSON.parse(current?.documents_json||"{}");}catch(e){}
         const incoming=body.documents||{};
         for(const [key,item] of Object.entries(incoming)){
-          if(!["identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(key))continue;
+          if(!["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(key))continue;
           const match=String(item?.data_url||"").match(/^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/i);
           if(!match)return respond({error:"A document has an unsupported file type."},400);
+          if(key==="profile_photo"&&!match[1].toLowerCase().startsWith("image/"))return respond({error:"Upload your face photo as a JPG, PNG or WebP image, not a PDF."},400);
           const binary=atob(match[2]);if(binary.length>2*1024*1024)return respond({error:"Each document must be 2 MB or smaller."},400);
           if(!env.IMAGES)return respond({error:"Document storage is not configured."},503);
           const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
@@ -541,7 +558,7 @@ export default {
           await env.IMAGES.put(keyPath,bytes,{httpMetadata:{contentType:match[1]}});
           docs[key]={name:String(item.name||key).slice(0,160),object_key:keyPath,content_type:match[1],uploaded_at:new Date().toISOString()};
         }
-        const mandatory=type==="hire_a_driver"?["identity_document","licence_document"]:["identity_document","licence_document","rc_document","insurance_document","permit_document"];
+        const mandatory=type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
         for(const key of mandatory)if(!docs[key])return respond({error:"Upload all required verification documents before submitting."},400);
         const status=body.submit===true?"submitted":"draft";
         await env.DB.prepare("INSERT INTO provider_driver_onboarding(provider_id,service_type,personal_json,vehicle_json,documents_json,status,submitted_at,updated_at) VALUES(?,?,?,?,?,?,CASE WHEN ?='submitted' THEN CURRENT_TIMESTAMP ELSE NULL END,CURRENT_TIMESTAMP) ON CONFLICT(provider_id) DO UPDATE SET service_type=excluded.service_type,personal_json=excluded.personal_json,vehicle_json=excluded.vehicle_json,documents_json=excluded.documents_json,status=excluded.status,submitted_at=excluded.submitted_at,updated_at=CURRENT_TIMESTAMP").bind(account.provider_id,type,JSON.stringify(p),JSON.stringify(type==="hire_a_driver"?{}:v),JSON.stringify(docs),status,status).run();
@@ -1658,7 +1675,7 @@ export default {
         if (!(await isAdminKey(request,env))) return new Response("Unauthorized.",{status:401});
         const providerId=Number.parseInt(url.searchParams.get("provider_id"),10);
         const documentName=String(url.searchParams.get("document")||"");
-        if(!Number.isInteger(providerId)||providerId<1||!["identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(documentName)||!env.IMAGES)return new Response("Document not found.",{status:404});
+        if(!Number.isInteger(providerId)||providerId<1||!["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(documentName)||!env.IMAGES)return new Response("Document not found.",{status:404});
         const row=await env.DB.prepare("SELECT documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(providerId).first();
         let docs={};try{docs=JSON.parse(row?.documents_json||"{}");}catch(e){}
         const doc=docs[documentName];
@@ -1676,8 +1693,9 @@ export default {
         if(!current)return respond({error:"Driver application not found."},404);
         if(status==="verified"){
           let p={},v={},d={};try{p=JSON.parse(current.personal_json||"{}");v=JSON.parse(current.vehicle_json||"{}");d=JSON.parse(current.documents_json||"{}");}catch(e){}
-          const required=current.service_type==="hire_a_driver"?["identity_document","licence_document"]:["identity_document","licence_document","rc_document","insurance_document","permit_document"];
+          const required=current.service_type==="hire_a_driver"?["profile_photo","identity_document","licence_document"]:["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document"];
           for(const key of required)if(!d[key]?.object_key)return respond({error:"Cannot verify: required document missing ("+key+")."},409);
+           if(!/^image\/(jpeg|png|webp)$/i.test(String(d.profile_photo?.content_type||"")))return respond({error:"Cannot verify: a valid face profile photo is required."},409);
           if(!String(p.licence_expiry||"")||String(p.licence_expiry)<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: driving licence is expired or expiry date is missing."},409);
           if(current.service_type!=="hire_a_driver"){
             for(const key of ["insurance_expiry","permit_expiry"])if(!String(v[key]||"")||String(v[key])<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: vehicle insurance or permit is expired or missing."},409);

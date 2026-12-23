@@ -108,7 +108,7 @@ async function loadDriverApplications(){
     if(!apps.length){target.innerHTML="<div class=\"panel\">No submitted driver applications.</div>";return;}
     target.innerHTML=apps.map(a=>{
       const personal=a.personal||{},vehicle=a.vehicle||{},docs=a.documents||{};
-      const labels={identity_document:"Identity proof",licence_document:"Driving licence",rc_document:"Vehicle RC",insurance_document:"Insurance",permit_document:"Permit",fitness_document:"Fitness certificate"};
+      const labels={profile_photo:"Face-only profile photo",identity_document:"Identity proof",licence_document:"Driving licence",rc_document:"Vehicle RC",insurance_document:"Insurance",permit_document:"Permit",fitness_document:"Fitness certificate"};
       const docHtml=Object.entries(labels).map(([key,label])=>docs[key]?
         '<div class="row"><span class="meta">'+label+' · '+esc(docs[key].name||"Uploaded")+'</span><button class="secondary" data-doc-provider="'+esc(a.provider_id)+'" data-doc-name="'+key+'">View document</button></div>':
         '<div class="meta">'+label+': Not uploaded</div>').join("");
