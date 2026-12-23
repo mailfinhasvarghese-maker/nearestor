@@ -63,3 +63,28 @@
  .nav.is-scrolled .brand-wordmark{font-size:13px!important}
  .nav.is-scrolled .nav-inner>#searchLocallyBtn{width:30px!important;min-width:30px!important}
 }
+
+/* Restore the homepage Locate Nearest control on the initial mobile header.
+   The shared default hidden rule is intentionally retained for desktop/scrolled states. */
+@media(max-width:640px){
+ .nav>.nav-inner{
+  grid-template-columns:minmax(0,1fr) auto!important;
+  grid-template-areas:"brand links" "search local"!important;
+  grid-template-rows:52px 46px!important;
+ }
+ .nav .nav-inner>#searchLocallyBtn{
+  grid-area:local!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:46px!important;
+  height:46px!important;
+  margin:0!important;
+  padding:7px 8px!important;
+  font-size:11px!important;
+  white-space:nowrap!important;
+ }
+}
+
