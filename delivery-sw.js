@@ -1,5 +1,5 @@
-const CACHE="nearestor-delivery-shell-v1";
-const SHELL=["/delivery-login.html","/delivery-partner-login.html","/delivery-account-switch.html","/delivery-partner.html","/delivery-person.html","/delivery-operations.html","/delivery-offline.html","/delivery-app.webmanifest","/assets/nearestor-logo.svg"];
+const CACHE="nearestor-delivery-shell-v2";
+const SHELL=["/delivery-login.html","/delivery-partner-login.html","/delivery-account-switch.html","/delivery-partner.html","/delivery-person.html","/delivery-operations.html","/delivery-offline.html","/delivery-app.webmanifest","/assets/nearestor-logo.svg","/assets/site-header.js?v=3","/assets/site-header.css?v=7"];
 self.addEventListener("install",event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));});
 self.addEventListener("activate",event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith("nearestor-delivery-")&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
 self.addEventListener("fetch",event=>{

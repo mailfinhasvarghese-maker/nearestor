@@ -734,6 +734,11 @@ export default {
         return new Response(object.body,{status:200,headers:{"Content-Type":object.httpMetadata?.contentType||"image/png","Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"}});
       }
 
+      // Coarse visitor region from Cloudflare, used only to pick the default language.
+      if (path === "/api/geo" && request.method === "GET") {
+        return respond({ country: request.cf?.country || "", region: request.cf?.region || "" });
+      }
+
       if (path === "/api/categories" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT id,name,name_ml,name_hi,slug,description,icon,sort_order,parent_id FROM categories WHERE active=1 ORDER BY COALESCE(parent_id,id),parent_id,sort_order,name").all();
         const categories=result.results||[];
