@@ -1,6 +1,6 @@
 /provider /provider-dashboard.html 200
 /provider/ /provider-dashboard.html 200
-/provider/login /provider/login.html 200
-/provider/login/ /provider/login.html 200
+/provider/login /provider-login.html 200
+/provider/login/ /provider-login.html 200
 /provider/register /provider-register.html 200
 /provider/register/ /provider-register.html 200
