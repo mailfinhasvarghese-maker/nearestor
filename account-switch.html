@@ -11,7 +11,7 @@ button{border:1px solid var(--line);background:white;border-radius:9px;padding:9
 <main class="wrap"><h1>Choose your marketplace profile</h1><p class="muted" id="identity">Loading your linked account types…</p><div id="status" class="status">Loading…</div><div id="profiles" class="profiles"></div></main>
 <script>
 const API="https://api.nearestor.com",token=localStorage.getItem("nattukaar_token")||"",status=document.getElementById("status"),profiles=document.getElementById("profiles");
-if(!token){location.replace("/?return_to=%2Faccount-switch.html");}
+if(!token){location.replace("/provider/login.html");}
 document.getElementById("signOut").addEventListener("click",async()=>{try{await fetch(API+"/api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+token}});}catch(_){}localStorage.removeItem("nattukaar_token");location.replace("/");});
 (async()=>{
  try{
