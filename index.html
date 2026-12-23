@@ -1201,7 +1201,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
  #providerGrid .provider-gallery{height:auto;min-height:180px;max-height:260px}
  #providerGrid .card-actions{flex-direction:row;flex-wrap:wrap}
 }
-</style><link rel="stylesheet" href="/assets/site-header.css?v=3">
+</style><link rel="stylesheet" href="/assets/site-header.css?v=4">
 <script src="/assets/site-header.js?v=2" defer></script>
 </head>
 
@@ -3116,7 +3116,8 @@ body:not(.category-results-page) #providers{display:none!important}
  .nav.is-scrolled .nav-inner>.brand{grid-column:1;grid-row:1;width:145px;height:48px}
  .nav.is-scrolled .nav-inner>.links{grid-column:2;grid-row:1}
  .nav.is-scrolled .nav-inner>.header-search-wrap{grid-column:1 / -1;grid-row:2}
- .nav.is-scrolled .nav-inner>#searchLocallyBtn{display:none!important}
+ .nav.is-scrolled .nav-inner>.header-search-wrap{grid-column:1;grid-row:2}
+ .nav.is-scrolled .nav-inner>#searchLocallyBtn{grid-column:2;grid-row:2;display:inline-flex!important;width:100%;height:44px;min-height:44px}
 }
 @media(max-width:360px){
  .nav-inner>.brand{width:132px;height:45px}
