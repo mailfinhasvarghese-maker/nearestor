@@ -199,7 +199,7 @@ async function getAccount(request, db) {
 
 async function providerDriverVerificationRequired(account, db) {
   const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
-  if(String(category?.slug||"").toLowerCase()!=="taxi-transportation")return false;
+  const slug=String(category?.slug||"").toLowerCase();\n  if(!(slug.includes("taxi")||slug.includes("auto-rickshaw")||slug.includes("driver")))return false;
   const application=await db.prepare("SELECT status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
   return application?.status!=="verified";
 }
