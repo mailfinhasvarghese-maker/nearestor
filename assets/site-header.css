@@ -92,3 +92,27 @@
 @media(min-width:641px) and (max-width:900px){
  .nav:not(.is-scrolled) .nav-inner>#searchLocallyBtn{width:100%!important;gap:6px!important;font-size:12px!important;font-weight:700!important;white-space:nowrap!important}
 }
+
+/* Shared shell: identical on every page, whatever the page's own styles are. */
+body.nz-shell{display:block!important;padding:0!important;margin:0!important;min-height:100vh}
+.nav,.nz-footer,.nz-bottom{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif!important;line-height:1.5!important;box-sizing:border-box}
+.nz-footer{display:block!important;width:100%!important;margin:40px 0 0!important;padding:24px 0!important;background:#fff!important;border-top:1px solid #e5eaf0!important;color:#64748b!important;font-size:12px!important;text-align:left!important}
+.nz-footer .footer-inner{width:min(1120px,calc(100% - 28px))!important;max-width:1120px!important;margin:0 auto!important;padding:0!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:space-between!important;gap:12px!important}
+.nz-footer .brand{display:flex!important;align-items:center!important;gap:7px!important;margin:0!important;color:#173c69!important;font-size:18px!important;font-weight:850!important;text-decoration:none!important}
+.nz-footer .brand-mark{width:28px!important;height:28px!important}
+.nz-bottom{display:none}
+@media(max-width:700px){
+ body.nz-shell{padding-bottom:calc(68px + env(safe-area-inset-bottom))!important}
+ .nz-bottom{position:fixed;left:0;right:0;bottom:0;z-index:90;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e5eaf0;box-shadow:0 -5px 22px rgba(41,35,51,.09)}
+ .nz-bottom a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border-radius:12px;color:#64748b;font-size:11px;font-weight:700;text-decoration:none}
+ .nz-bottom a.active{color:#173c69;background:#e8f6f1}
+ .nz-bottom svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+}
+
+/* Keep short pages from leaving the footer mid-screen or content against the header. */
+body.nz-shell>main{min-height:calc(100vh - 230px)}
+
+/* Always name the current language beside the globe; some pages' own styles hid it. */
+.nav #guestLanguageControl #nzLangLabel{display:inline!important;font-size:11px!important}
+.nav #guestLanguageControl #guestLanguageButton{width:auto!important;min-width:max-content!important;padding:5px 8px!important}
+html[lang="ml"] h1 em{display:block}
