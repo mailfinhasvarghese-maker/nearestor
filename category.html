@@ -1109,7 +1109,8 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
  #providerGrid .provider-gallery{height:auto;min-height:180px;max-height:260px}
  #providerGrid .card-actions{flex-direction:row;flex-wrap:wrap}
 }
-</style></head>
+</style><link rel="stylesheet" href="/assets/site-header.css?v=1">
+</head>
 
 <body class="category-results-page">
 
@@ -3089,6 +3090,7 @@ body.category-results-page #providers .head #clear{display:none}
 }
 </style>
 
+<script>(function(){const h=document.querySelector('.nav,.site-header');if(!h)return;const sync=()=>h.classList.toggle('is-scrolled',window.scrollY>40);sync();window.addEventListener('scroll',sync,{passive:true});const f=h.querySelector('form[role="search"]');if(f&&!f.id){f.addEventListener('submit',e=>{e.preventDefault();const q=f.querySelector('input[type="search"]')?.value.trim();if(q)location.href='/category.html?query='+encodeURIComponent(q);});}})();</script>
 </body>
 </html>
 
