@@ -93,8 +93,8 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 <header class="top"><div class="wrap toolbar-row"><a class="portal-brand" href="/provider/" aria-label="Nearestor Provider Portal"><img src="/assets/nearestor-logo.svg" alt=""><span>Nearestor<small>PROVIDER PORTAL</small></span></a><div class="nav-actions"><button id="refreshBtn" class="btn soft refresh-icon-btn" type="button" aria-label="Refresh dashboard" title="Refresh dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"/></svg></button><span id="refreshMessage" class="refresh-message" role="status" aria-live="polite"></span><a href="/" class="btn outline portal-customer-link" style="text-decoration:none">Customer website</a><a href="/account-switch.html" class="btn outline" style="text-decoration:none">Switch account</a><button id="signOut" class="btn outline">Sign out</button></div></div></header>
 
 <section id="driverOnboardingGate" role="dialog" aria-modal="true" aria-labelledby="driverGateTitle" hidden style="position:fixed;inset:0;z-index:10000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px;background:rgba(9,24,43,.78);backdrop-filter:blur(5px)">
- <div class="panel">
-  <div class="eyebrow">Nearestor · Driver verification</div><h1 style="margin:6px 0">Complete your driver profile</h1>
+ <div class="panel" style="width:min(900px,100%);margin:auto;max-height:none">
+  <div class="eyebrow">Nearestor · Driver verification</div><h1 id="driverGateTitle" style="margin:6px 0">Complete your driver profile</h1>
   <p class="muted">Submit your details and documents. Your provider dashboard unlocks after Nearestor verifies your application.</p>
   <div id="driverGateStatus" class="muted" aria-live="polite">Loading your application…</div>
   <form id="driverOnboardingForm">
