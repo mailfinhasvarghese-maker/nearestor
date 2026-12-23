@@ -365,7 +365,7 @@ h1 em{font-style:normal;color:var(--g)}
 .map-provider-actions button:hover{background:#e8f5ed}
 .map-empty{padding:16px 12px;color:#77847c;font-size:12px;line-height:1.6}
 @media(max-width:820px){.map-explorer{grid-template-columns:1fr}.map-provider-panel{max-height:none}.map-provider-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:250px}#providerMap{height:350px;min-height:350px}}
-@media(max-width:540px){#mapPanel{padding:8px}.map-explorer{gap:9px}#providerMap{height:300px;min-height:300px}.map-provider-cards{grid-template-columns:1fr;max-height:280px}.map-tools{align-items:flex-start}.location-row{width:100%}.location-row .btn{flex:1}}
+@media(max-width:540px){#providerGrid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important}#providerGrid .provider-card{min-width:0}#providerGrid .provider-photo,#providerGrid .gallery{height:120px;min-height:120px}#providerGrid .card-actions{flex-direction:column;align-items:stretch}#providerGrid .card-actions .btn{width:100%;padding:8px 5px;font-size:11px}#mapPanel{padding:8px}.map-explorer{gap:9px}#providerMap{height:300px;min-height:300px}.map-provider-cards{grid-template-columns:1fr;max-height:280px}.map-tools{align-items:flex-start}.location-row{width:100%}.location-row .btn{flex:1}}
 
 @media(max-width:900px){.header-search{width:190px}.links{gap:10px}.links a{font-size:12px}}
 
@@ -2167,7 +2167,7 @@ async function loadPublishedReviews(providerId) {
 
 
 function authHeaders(extra={}) { return {...extra, ...(authToken ? {Authorization:'Bearer '+authToken} : {})}; }
-function updateAuthButtons() { const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='My bookings';} const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
+function updateAuthButtons() { const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='My bookings';} const headerAccountButton=$('authOpen');if(headerAccountButton)headerAccountButton.hidden=!!currentAccount; const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
 function openAuth(mode='login') {
   authMode=mode;
   $('authTitle').textContent=mode==='register'?'Create customer account':'Sign in to Nearestor';
@@ -2916,6 +2916,7 @@ $('requestForm').addEventListener('submit', async e => {
 });
 
 
+if(window.NEARESTOR_CATEGORY_PAGE){document.querySelectorAll('[data-mobile-nav]').forEach(function(button){button.classList.toggle('active',button.dataset.mobileNav==='categories');});}
 document.querySelectorAll('[data-mobile-nav]').forEach(function(button){
  button.addEventListener('click',function(){
   const action=button.dataset.mobileNav;
