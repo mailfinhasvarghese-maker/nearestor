@@ -465,7 +465,14 @@ function updateDriverVehicleFields(){
  ['vehicle_type','registration_number','make_model','vehicle_year','rc_expiry','insurance_expiry','permit_expiry'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
  ['rc_document','insurance_document','permit_document'].forEach(n=>{const el=$('driverOnboardingForm').elements[n];if(el)el.required=needed;});
 }
-let driverPhotoBlob=null,driverCameraStream=null,driverPhotoPreviewUrl=null;
+let driverPhotoBlob=null,driverCameraStream=null,driverPhotoPreviewUrl=null,driverFaceDetector=null;
+async function loadDriverFaceDetector(){
+ if(driverFaceDetector)return driverFaceDetector;
+ const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
+ const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ driverFaceDetector=await vision.FaceDetector.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},runningMode:'VIDEO',minDetectionConfidence:0.65});
+ return driverFaceDetector;
+}
 function stopDriverCamera(){if(driverCameraStream){driverCameraStream.getTracks().forEach(track=>track.stop());driverCameraStream=null;}}
 async function openDriverCamera(){
  const status=$('driverCameraStatus'),video=$('driverCameraPreview'),action=$('driverPhotoAction');
@@ -480,8 +487,10 @@ async function openDriverCamera(){
   video.srcObject=driverCameraStream;$('driverCameraFrame').style.display='block';$('driverCapturedPhoto').style.display='none';
   if(video.readyState<1)await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('The camera stream could not be read.'));});
   await video.play();
+  status.textContent='Preparing instant face-position check…';
+  await loadDriverFaceDetector();
   action.textContent='Capture photo';action.disabled=false;
-  status.textContent='Camera is ready. Centre your face in the frame, then tap Capture photo.';
+  status.textContent='Camera is ready. Keep your face fully inside the oval, then tap Capture photo.';
   return true;
  }catch(err){
   stopDriverCamera();video.srcObject=null;$('driverCameraFrame').style.display='none';action.textContent=driverPhotoBlob?'Retake photo':'Take live photo';action.disabled=false;
@@ -495,15 +504,17 @@ async function captureDriverPhoto(){
  if(!driverCameraStream||!video.videoWidth||!video.videoHeight){status.textContent='Camera is not ready. Tap Take live photo to open it.';action.textContent='Take live photo';return;}
  action.disabled=true;
  try{
-  if(typeof window.FaceDetector==='function'){
-   const detector=new FaceDetector({fastMode:true,maxDetectedFaces:2});
-   const faces=await detector.detect(video);
-   if(faces.length!==1)throw new Error(faces.length===0?'No face detected. Move closer, face the camera and try again.':'More than one face detected. Make sure only your face is in the frame.');
-   const face=faces[0].boundingBox;
-   if(face.width/video.videoWidth<0.30||face.height/video.videoHeight<0.30)throw new Error('Your face is too far from the camera. Move closer until your face fills most of the oval guide.');
-   const cx=(face.x+face.width/2)/video.videoWidth,cy=(face.y+face.height/2)/video.videoHeight;
-   if(cx<0.30||cx>0.70||cy<0.25||cy>0.75)throw new Error('Centre your face inside the oval guide and try again.');
-  }else status.textContent='Move close so your face fills the oval guide. Nearestor will check the photo before approval.';
+  if(!driverFaceDetector)throw new Error('The face-position checker is not ready. Close and reopen the camera, then try again.');
+  const result=driverFaceDetector.detectForVideo(video,performance.now());
+  const faces=result.detections||[];
+  if(faces.length!==1)throw new Error(faces.length===0?'No face detected. Retake the photo and move your face into the oval.':'More than one face detected. Retake with only your face visible.');
+  const face=faces[0].boundingBox;
+  const x1=face.originX/video.videoWidth,y1=face.originY/video.videoHeight,x2=(face.originX+face.width)/video.videoWidth,y2=(face.originY+face.height)/video.videoHeight;
+  const cx=(x1+x2)/2,cy=(y1+y2)/2,rx=(x2-x1)/2,ry=(y2-y1)/2;
+  const insideOval=(x,y)=>{const dx=(x-.5)/.27,dy=(y-.5)/.42;return dx*dx+dy*dy<=1;};
+  const corners=[[cx-rx,cy-ry],[cx+rx,cy-ry],[cx-rx,cy+ry],[cx+rx,cy+ry]];
+  if(corners.some(([x,y])=>!insideOval(x,y)))throw new Error('Your face is outside the oval. Retake now and position your full face inside the guide.');
+  if((x2-x1)<.22||(y2-y1)<.28)throw new Error('Your face is too small. Retake now and move closer until your face fills the oval.');
   const scale=Math.min(1,1280/video.videoWidth),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Photo capture is not supported by this browser.');
   ctx.drawImage(video,0,0,width,height);
