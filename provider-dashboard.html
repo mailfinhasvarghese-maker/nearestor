@@ -172,10 +172,10 @@ function money(v){return Number(v).toLocaleString(undefined,{maximumFractionDigi
 function showError(msg){$('pageError').hidden=false;$('pageError').textContent=msg;}
 async function jsonFetch(path,opts={}){let r;try{r=await fetch(API+path,{...opts,headers:headers(opts.headers||{})});}catch(e){throw Error("Could not connect to Nearestor. Check your internet connection and try again.");}let d={};try{d=await r.json();}catch(e){throw Error("The server returned an unreadable response. Please refresh and try again.");}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+").");return d;}
 async function init(){
- if(!token){location.href='/?provider-login=1';return;}
+ if(!token){location.replace('/provider/login.html');return;}
  try{
   const me=await jsonFetch('/api/auth/me');account=me.account;
-  if(account.role!=='provider'){location.href='/';return;}
+  if(account.role!=='provider'||!account.provider_id){location.replace('/provider/login.html');return;}
   window.nearestorAccountLanguage=account.language||'en';
   if(window.nattukaarSetLanguage)window.nattukaarSetLanguage(window.nearestorAccountLanguage);
   const name=account.display_name||account.email.split('@')[0];
@@ -200,7 +200,7 @@ async function init(){
   await loadServiceCategories();
   await Promise.allSettled([loadProfile(),loadProviderPhotos(),loadBookings(),loadInstantRequests(),loadAvailability()]);
   showDashboardView('instantRequests');
- }catch(e){showError(e.message);if(/sign in/i.test(e.message)){localStorage.removeItem('nattukaar_token');location.href='/';}}
+ }catch(e){showError(e.message);if(/sign in/i.test(e.message)){localStorage.removeItem('nattukaar_token');location.href='/provider/login.html';}}
 }
 let providerServiceCategories=[];
 let availabilityExpiry=null,availabilityTick=null;
@@ -450,7 +450,7 @@ function bindActions(){
 }
 async function refreshDashboard(){const btn=$('refreshBtn'),message=$('refreshMessage');btn.disabled=true;btn.setAttribute('aria-busy','true');message.textContent='';const results=await Promise.allSettled([loadProfile(),loadProviderPhotos(),loadBookings(),loadInstantRequests(),loadAvailability()]);const failed=results.filter(x=>x.status==='rejected').length;btn.disabled=false;btn.removeAttribute('aria-busy');message.textContent=failed?'Refresh incomplete':'Refreshed';$('lastUpdated').textContent=failed?'Some sections could not refresh':'All sections updated just now';}
 $('refreshBtn').addEventListener('click',refreshDashboard);$('jumpBookings').addEventListener('click',()=>$('bookings').scrollIntoView({behavior:'smooth'}));
-$('signOut').addEventListener('click',async()=>{try{await jsonFetch('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';});
+$('signOut').addEventListener('click',async()=>{try{await jsonFetch('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/provider/login.html';});
 
 function updateDriverVehicleFields(){
  const type=$('driverServiceType').value,needed=type!=='hire_a_driver';
