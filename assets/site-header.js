@@ -5,8 +5,9 @@
  sync();
  window.addEventListener('scroll',sync,{passive:true});
  try{if(localStorage.getItem('nattukaar_token'))header.classList.add('is-authenticated');}catch(e){}
+ const isLegacySearchPage=['/','/index.html','/category.html'].includes(location.pathname);
  const searchForm=header.querySelector('#headerSearchForm');
- if(searchForm&&!searchForm.dataset.bound){
+ if(!isLegacySearchPage&&searchForm&&!searchForm.dataset.bound){
   searchForm.dataset.bound='1';
   searchForm.addEventListener('submit',event=>{
    event.preventDefault();
@@ -15,8 +16,10 @@
    if(query)location.href='/category.html?query='+encodeURIComponent(query);
   });
  }
- header.querySelector('#searchLocallyBtn')?.addEventListener('click',()=>{location.href='/category.html?nearby=1';});
+ if(!isLegacySearchPage)header.querySelector('#searchLocallyBtn')?.addEventListener('click',()=>{location.href='/category.html?nearby=1';});
  const languageButton=header.querySelector('#guestLanguageButton');
+ const languageLabel=header.querySelector('#guestLanguageLabel');
+ try{const currentLanguage=localStorage.getItem('nearestor-language')||'en';if(languageLabel)languageLabel.textContent=currentLanguage.toUpperCase();}catch(e){}
  const languageMenu=header.querySelector('#guestLanguageMenu');
  languageButton?.addEventListener('click',()=>{if(languageMenu)languageMenu.hidden=!languageMenu.hidden;});
  if(location.pathname!=='/categories.html'){
