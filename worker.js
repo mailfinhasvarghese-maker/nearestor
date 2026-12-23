@@ -1699,10 +1699,10 @@ export default {
         const applications=(result.results||[]).map(row=>{
           let personal={},vehicle={},documents={};
           try{personal=JSON.parse(row.personal_json||"{}");vehicle=JSON.parse(row.vehicle_json||"{}");documents=JSON.parse(row.documents_json||"{}");}catch(e){}
-          const safeDocuments={};
-          for(const [name,doc] of Object.entries(documents))safeDocuments[name]={name:doc?.name||name,content_type:doc?.content_type||"",uploaded_at:doc?.uploaded_at||"",available:!!doc?.object_key};
+          const safeDocuments={},documentConsent=documents.document_consent||null;
+          for(const [name,doc] of Object.entries(documents)){if(name==="document_consent")continue;safeDocuments[name]={name:doc?.name||name,content_type:doc?.content_type||"",uploaded_at:doc?.uploaded_at||"",available:!!doc?.object_key};}
           const {personal_json,vehicle_json,documents_json,...meta}=row;
-          return {...meta,personal,vehicle,documents:safeDocuments};
+          return {...meta,personal,vehicle,documents:safeDocuments,document_consent:documentConsent};
         });
         return respond({applications});
       }
