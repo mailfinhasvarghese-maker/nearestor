@@ -179,7 +179,7 @@
   function setLanguage(value) {
     language = ["en", "ml", "hi"].includes(value) ? value : "en";
     document.documentElement.lang = language;
-    if (!window.nearestorAccountLanguage) { try { sessionStorage.setItem("nattukaar-guest-language", language); } catch (_) {} }
+    if (!window.nearestorAccountLanguage) { try { sessionStorage.setItem("nattukaar-guest-language", language); localStorage.setItem("nearestor-language", language); } catch (_) {} }
     scan(document.body);
     const select = document.querySelector("#nattukaarLanguageControl select");
     if (select) select.value = language;
@@ -193,7 +193,7 @@
     const select = document.getElementById("providerLanguageSelect");
     if (select) select.addEventListener("change", () => setLanguage(select.value));
     let saved = window.nearestorAccountLanguage || "en";
-    try { if (!window.nearestorAccountLanguage) saved = sessionStorage.getItem("nattukaar-guest-language") || "en"; } catch (_) {}
+    try { if (!window.nearestorAccountLanguage) saved = sessionStorage.getItem("nattukaar-guest-language") || localStorage.getItem("nearestor-language") || "en"; } catch (_) {}
     setLanguage(saved);
     if (select) select.value = saved;
 
