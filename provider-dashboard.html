@@ -505,32 +505,44 @@ async function captureDriverPhoto(){
  action.disabled=true;
  try{
   if(!driverFaceDetector)throw new Error('The face-position checker is not ready. Close and reopen the camera, then try again.');
-  const result=driverFaceDetector.detectForVideo(video,performance.now());
-  const faces=result.detections||[];
-  if(faces.length!==1)throw new Error(faces.length===0?'No face detected. Retake the photo and move your face into the oval.':'More than one face detected. Retake with only your face visible.');
-  const face=faces[0].boundingBox;
-  const x1=face.originX/video.videoWidth,y1=face.originY/video.videoHeight,x2=(face.originX+face.width)/video.videoWidth,y2=(face.originY+face.height)/video.videoHeight;
-  const cx=(x1+x2)/2,cy=(y1+y2)/2,rx=(x2-x1)/2,ry=(y2-y1)/2;
-  const insideOval=(x,y)=>{const dx=(x-.5)/.27,dy=(y-.5)/.42;return dx*dx+dy*dy<=1;};
-  const corners=[[cx-rx,cy-ry],[cx+rx,cy-ry],[cx-rx,cy+ry],[cx+rx,cy+ry]];
-  if(corners.some(([x,y])=>!insideOval(x,y)))throw new Error('Your face is outside the oval. Retake now and position your full face inside the guide.');
-  if((x2-x1)<.22||(y2-y1)<.28)throw new Error('Your face is too small. Retake now and move closer until your face fills the oval.');
+  // Capture the frame first. The driver sees the result and is explicitly asked to retake it if it fails.
   const scale=Math.min(1,1280/video.videoWidth),width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Photo capture is not supported by this browser.');
   ctx.drawImage(video,0,0,width,height);
-  driverPhotoBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
-  if(!driverPhotoBlob)throw new Error('Could not capture the photo. Please try again.');
-  if(driverPhotoBlob.size>2*1024*1024){driverPhotoBlob=null;throw new Error('Captured photo is too large. Move to better lighting and try again.');}
+  const capturedBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+  if(!capturedBlob)throw new Error('Could not capture the photo. Please try again.');
+  if(capturedBlob.size>2*1024*1024)throw new Error('Captured photo is too large. Move to better lighting and try again.');
+  const result=driverFaceDetector.detectForVideo(video,performance.now());
+  const faces=result.detections||[];
+  let issue='';
+  if(faces.length!==1)issue=faces.length===0?'No face was detected.':'More than one face is visible.';
+  else{
+   const face=faces[0].boundingBox;
+   const x1=face.originX/video.videoWidth,y1=face.originY/video.videoHeight,x2=(face.originX+face.width)/video.videoWidth,y2=(face.originY+face.height)/video.videoHeight;
+   const cx=(x1+x2)/2,cy=(y1+y2)/2,rx=(x2-x1)/2,ry=(y2-y1)/2;
+   const insideOval=(x,y)=>{const dx=(x-.5)/.27,dy=(y-.5)/.42;return dx*dx+dy*dy<=1;};
+   const corners=[[cx-rx,cy-ry],[cx+rx,cy-ry],[cx-rx,cy+ry],[cx+rx,cy+ry]];
+   if(corners.some(([x,y])=>!insideOval(x,y)))issue='Your full face is not inside the oval.';
+   else if((x2-x1)<.22||(y2-y1)<.28)issue='Your face is too small. Move closer to the camera.';
+  }
   if(driverPhotoPreviewUrl)URL.revokeObjectURL(driverPhotoPreviewUrl);
-  driverPhotoPreviewUrl=URL.createObjectURL(driverPhotoBlob);$('driverCapturedPhoto').src=driverPhotoPreviewUrl;
+  driverPhotoPreviewUrl=URL.createObjectURL(capturedBlob);$('driverCapturedPhoto').src=driverPhotoPreviewUrl;
   $('driverCapturedPhoto').style.display='block';$('driverCameraFrame').style.display='none';video.srcObject=null;stopDriverCamera();
-  action.textContent='Retake photo';status.textContent='Live photo captured. Retake it if the face is not clear.';
+  if(issue){
+   driverPhotoBlob=null;
+   status.textContent='Please retake this photo: '+issue+' Move closer and keep only your face fully inside the oval.';
+   action.textContent='Retake photo';
+  }else{
+   driverPhotoBlob=capturedBlob;
+   status.textContent='Photo captured and checked. If your face is unclear or incorrectly framed, retake it now.';
+   action.textContent='Retake photo';
+  }
  }catch(err){status.textContent=err.message||'Could not capture the photo. Please try again.';action.textContent='Capture photo';}
  finally{action.disabled=false;}
 }
 $('driverPhotoAction').addEventListener('click',async()=>{
  if(driverCameraStream){await captureDriverPhoto();return;}
- if(driverPhotoBlob){driverPhotoBlob=null;if(driverPhotoPreviewUrl){URL.revokeObjectURL(driverPhotoPreviewUrl);driverPhotoPreviewUrl=null;}$('driverCapturedPhoto').removeAttribute('src');$('driverCapturedPhoto').style.display='none';}
+ if(driverPhotoBlob||driverPhotoPreviewUrl){driverPhotoBlob=null;if(driverPhotoPreviewUrl){URL.revokeObjectURL(driverPhotoPreviewUrl);driverPhotoPreviewUrl=null;}$('driverCapturedPhoto').removeAttribute('src');$('driverCapturedPhoto').style.display='none';}
  await openDriverCamera();
 });
 window.addEventListener('pagehide',stopDriverCamera);
