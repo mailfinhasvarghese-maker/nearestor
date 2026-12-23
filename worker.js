@@ -199,7 +199,8 @@ async function getAccount(request, db) {
 
 async function providerDriverVerificationRequired(account, db) {
   const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
-  const slug=String(category?.slug||"").toLowerCase();\n  if(!(slug.includes("taxi")||slug.includes("auto-rickshaw")||slug.includes("driver")))return false;
+  const slug=String(category?.slug||"").toLowerCase();
+  if(!(slug.includes("taxi")||slug.includes("auto-rickshaw")||slug.includes("driver")))return false;
   const application=await db.prepare("SELECT status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
   return application?.status!=="verified";
 }
@@ -546,7 +547,8 @@ export default {
         await env.DB.prepare("INSERT INTO provider_driver_onboarding(provider_id,service_type,personal_json,vehicle_json,documents_json,status,submitted_at,updated_at) VALUES(?,?,?,?,?,?,CASE WHEN ?='submitted' THEN CURRENT_TIMESTAMP ELSE NULL END,CURRENT_TIMESTAMP) ON CONFLICT(provider_id) DO UPDATE SET service_type=excluded.service_type,personal_json=excluded.personal_json,vehicle_json=excluded.vehicle_json,documents_json=excluded.documents_json,status=excluded.status,submitted_at=excluded.submitted_at,updated_at=CURRENT_TIMESTAMP").bind(account.provider_id,type,JSON.stringify(p),JSON.stringify(type==="hire_a_driver"?{}:v),JSON.stringify(docs),status,status).run();
         return respond({ok:true,status,message:status==="submitted"?"Application submitted. Your dashboard will unlock after Nearestor verification.":"Draft saved."});
       }
-\n      // Provider-owned profile: retrieve and edit public business details and map pin.
+
+      // Provider-owned profile: retrieve and edit public business details and map pin.
       if (path === "/api/provider/profile" && request.method === "GET") {
         const account = await getAccount(request, env.DB);
         if (!account || account.role !== "provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
