@@ -1638,6 +1638,56 @@ export default {
         }, 201);
       }
 
+      // Admin review of transport driver onboarding and private verification documents.
+      if (path === "/api/admin/driver-onboarding" && request.method === "GET") {
+        if (!env.ADMIN_API_KEY) return respond({error:"Admin authentication is not configured."},503);
+        if (!(await isAdminKey(request,env))) return respond({error:"Unauthorized."},401);
+        const result=await env.DB.prepare("SELECT o.provider_id,o.service_type,o.personal_json,o.vehicle_json,o.documents_json,o.status,o.review_note,o.submitted_at,o.verified_at,o.updated_at,p.business_name,p.contact_name,p.phone,p.email,p.status AS provider_status,c.name AS category_name FROM provider_driver_onboarding o JOIN providers p ON p.id=o.provider_id LEFT JOIN categories c ON c.id=p.category_id WHERE o.status IN ('submitted','under_review','rejected','verified') ORDER BY CASE o.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,o.submitted_at DESC LIMIT 300").all();
+        const applications=(result.results||[]).map(row=>{
+          let personal={},vehicle={},documents={};
+          try{personal=JSON.parse(row.personal_json||"{}");vehicle=JSON.parse(row.vehicle_json||"{}");documents=JSON.parse(row.documents_json||"{}");}catch(e){}
+          const safeDocuments={};
+          for(const [name,doc] of Object.entries(documents))safeDocuments[name]={name:doc?.name||name,content_type:doc?.content_type||"",uploaded_at:doc?.uploaded_at||"",available:!!doc?.object_key};
+          const {personal_json,vehicle_json,documents_json,...meta}=row;
+          return {...meta,personal,vehicle,documents:safeDocuments};
+        });
+        return respond({applications});
+      }
+      if (path === "/api/admin/driver-document" && request.method === "GET") {
+        if (!env.ADMIN_API_KEY) return new Response("Admin authentication is not configured.",{status:503});
+        if (!(await isAdminKey(request,env))) return new Response("Unauthorized.",{status:401});
+        const providerId=Number.parseInt(url.searchParams.get("provider_id"),10);
+        const documentName=String(url.searchParams.get("document")||"");
+        if(!Number.isInteger(providerId)||providerId<1||!["identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(documentName)||!env.IMAGES)return new Response("Document not found.",{status:404});
+        const row=await env.DB.prepare("SELECT documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(providerId).first();
+        let docs={};try{docs=JSON.parse(row?.documents_json||"{}");}catch(e){}
+        const doc=docs[documentName];
+        if(!doc?.object_key)return new Response("Document not found.",{status:404});
+        const object=await env.IMAGES.get(doc.object_key);
+        if(!object)return new Response("Document not found.",{status:404});
+        return new Response(object.body,{status:200,headers:{"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":"inline; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+      }
+      if (path === "/api/admin/driver-onboarding" && request.method === "PATCH") {
+        if (!env.ADMIN_API_KEY) return respond({error:"Admin authentication is not configured."},503);
+        if (!(await isAdminKey(request,env))) return respond({error:"Unauthorized."},401);
+        const body=await request.json(),providerId=Number.parseInt(body.provider_id,10),status=String(body.status||"").toLowerCase(),note=String(body.review_note||"").trim().slice(0,1000);
+        if(!Number.isInteger(providerId)||providerId<1||!["verified","rejected","under_review"].includes(status))return respond({error:"Choose a valid application and review status."},400);
+        const current=await env.DB.prepare("SELECT status,service_type,personal_json,vehicle_json,documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(providerId).first();
+        if(!current)return respond({error:"Driver application not found."},404);
+        if(status==="verified"){
+          let p={},v={},d={};try{p=JSON.parse(current.personal_json||"{}");v=JSON.parse(current.vehicle_json||"{}");d=JSON.parse(current.documents_json||"{}");}catch(e){}
+          const required=current.service_type==="hire_a_driver"?["identity_document","licence_document"]:["identity_document","licence_document","rc_document","insurance_document","permit_document"];
+          for(const key of required)if(!d[key]?.object_key)return respond({error:"Cannot verify: required document missing ("+key+")."},409);
+          if(!String(p.licence_expiry||"")||String(p.licence_expiry)<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: driving licence is expired or expiry date is missing."},409);
+          if(current.service_type!=="hire_a_driver"){
+            for(const key of ["insurance_expiry","permit_expiry"])if(!String(v[key]||"")||String(v[key])<new Date().toISOString().slice(0,10))return respond({error:"Cannot verify: vehicle insurance or permit is expired or missing."},409);
+          }
+        }
+        const updated=await env.DB.prepare("UPDATE provider_driver_onboarding SET status=?,review_note=?,verified_at=CASE WHEN ?='verified' THEN CURRENT_TIMESTAMP ELSE NULL END,updated_at=CURRENT_TIMESTAMP WHERE provider_id=?").bind(status,note||null,status,providerId).run();
+        if(!updated.meta?.changes)return respond({error:"Application could not be updated."},409);
+        return respond({ok:true,status,message:status==="verified"?"Driver application verified. Provider dashboard access is now enabled.":status==="rejected"?"Application rejected. The provider can update and resubmit it.":"Application marked under review."});
+      }
+
       // Protected admin: activate or reject a pending provider
       if (
         path === "/api/admin/provider-status" &&

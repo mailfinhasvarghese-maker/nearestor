@@ -41,6 +41,9 @@ a,.link{color:#20B486}
     <div id="notice" class="notice" role="status">Admin authentication must first be configured in Cloudflare Worker secrets.</div>
   </section>
   <section id="list" aria-live="polite"></section>
+  <h2>Transport driver verification</h2>
+  <p>Review driving licences, identity documents and vehicle records before unlocking taxi, auto-rickshaw or hire-a-driver accounts.</p>
+  <section id="driverApplicationList" aria-live="polite"><div class="panel">Connect with the admin key to load driver applications.</div></section>
   <h2>Customer review moderation</h2>
   <p>Publish appropriate reviews or reject reviews that are abusive, irrelevant or misleading.</p>
   <section id="reviewList" aria-live="polite"></section>
@@ -92,7 +95,58 @@ async function load(){
       </article>`).join("");
     $("list").querySelectorAll("button[data-id]").forEach(button=>button.addEventListener("click",()=>review(Number(button.dataset.id),button.dataset.status,button)));
     await loadReviews();
+    await loadDriverApplications();
   }catch(error){message(error.message);if(error.message==="Unauthorized.")sessionStorage.removeItem("nattukaar_admin_key");}
+}
+async function loadDriverApplications(){
+  const target=$("driverApplicationList");
+  if(!target)return;
+  target.innerHTML="<div class=\"panel\">Loading driver applications…</div>";
+  try{
+    const data=await call("/api/admin/driver-onboarding");
+    const apps=data.applications||[];
+    if(!apps.length){target.innerHTML="<div class=\"panel\">No submitted driver applications.</div>";return;}
+    target.innerHTML=apps.map(a=>{
+      const personal=a.personal||{},vehicle=a.vehicle||{},docs=a.documents||{};
+      const labels={identity_document:"Identity proof",licence_document:"Driving licence",rc_document:"Vehicle RC",insurance_document:"Insurance",permit_document:"Permit",fitness_document:"Fitness certificate"};
+      const docHtml=Object.entries(labels).map(([key,label])=>docs[key]?
+        '<div class="row"><span class="meta">'+label+' · '+esc(docs[key].name||"Uploaded")+'</span><button class="secondary" data-doc-provider="'+esc(a.provider_id)+'" data-doc-name="'+key+'">View document</button></div>':
+        '<div class="meta">'+label+': Not uploaded</div>').join("");
+      const vehicleHtml=a.service_type==="hire_a_driver"?"<p class=\"meta\">Vehicle details not required for Hire a Driver.</p>":
+        '<p><strong>Vehicle:</strong> '+esc(vehicle.vehicle_type)+' · '+esc(vehicle.make_model)+'<br><strong>Registration:</strong> '+esc(vehicle.registration_number)+'<br><strong>Insurance expiry:</strong> '+esc(vehicle.insurance_expiry)+' · <strong>Permit expiry:</strong> '+esc(vehicle.permit_expiry)+' · <strong>Fitness expiry:</strong> '+esc(vehicle.fitness_expiry||"Not supplied")+'</p>';
+      return '<article class="provider"><h2>'+esc(a.personal?.full_name||a.contact_name||"Driver application")+' · '+esc(a.service_type.replaceAll("_"," "))+'</h2>'+
+        '<div class="meta">Provider #'+esc(a.provider_id)+' · '+esc(a.business_name)+' · Status: '+esc(a.status)+' · Submitted: '+esc(a.submitted_at||"—")+'</div>'+
+        '<p><strong>Phone:</strong> '+esc(personal.mobile)+' · <strong>Email:</strong> '+esc(personal.email)+'<br><strong>DOB:</strong> '+esc(personal.date_of_birth)+' · <strong>Address:</strong> '+esc(personal.address)+'<br><strong>Licence:</strong> '+esc(personal.licence_number)+' · <strong>Expiry:</strong> '+esc(personal.licence_expiry)+'<br><strong>Experience:</strong> '+esc(personal.experience_years)+' years · <strong>Languages:</strong> '+esc(personal.languages)+'</p>'+vehicleHtml+
+        '<h3>Submitted documents</h3>'+docHtml+
+        '<label>Review note</label><input id="driver-note-'+esc(a.provider_id)+'" value="'+esc(a.review_note||"")+'" maxlength="1000" placeholder="Reason for rejection or verification note">'+
+        '<div class="actions"><button class="primary" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="verified">Verify & unlock dashboard</button><button class="secondary" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="under_review">Mark under review</button><button class="reject" data-driver-id="'+esc(a.provider_id)+'" data-driver-status="rejected">Reject application</button></div></article>';
+    }).join("");
+    target.querySelectorAll("button[data-driver-id]").forEach(button=>button.addEventListener("click",()=>reviewDriver(Number(button.dataset.driverId),button.dataset.driverStatus,button)));
+    target.querySelectorAll("button[data-doc-provider]").forEach(button=>button.addEventListener("click",()=>openDriverDocument(Number(button.dataset.docProvider),button.dataset.docName,button)));
+  }catch(error){target.innerHTML='<div class="panel">Could not load driver applications: '+esc(error.message)+'</div>';}
+}
+async function openDriverDocument(providerId,documentName,button){
+  const tab=window.open("about:blank","_blank");
+  if(!tab){message("Allow pop-ups to view the document.");return;}
+  button.disabled=true;
+  try{
+    const response=await fetch(API+"/api/admin/driver-document?provider_id="+encodeURIComponent(providerId)+"&document="+encodeURIComponent(documentName),{headers:{"Authorization":"Bearer "+keyInput.value.trim()}});
+    if(!response.ok)throw new Error("Document could not be opened ("+response.status+").");
+    const blob=await response.blob(),url=URL.createObjectURL(blob);
+    tab.location.href=url;
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(error){tab.close();message(error.message);}finally{button.disabled=false;}
+}
+async function reviewDriver(providerId,status,button){
+  const note=$("driver-note-"+providerId)?.value||"";
+  const action=status==="verified"?"verify and unlock":status==="rejected"?"reject":"mark under review";
+  if(!confirm("Are you sure you want to "+action+" driver application #"+providerId+"?"))return;
+  button.disabled=true;
+  try{
+    const result=await call("/api/admin/driver-onboarding",{method:"PATCH",body:JSON.stringify({provider_id:providerId,status,review_note:note})});
+    message(result.message||"Driver application updated.");
+    await loadDriverApplications();
+  }catch(error){message(error.message);button.disabled=false;}
 }
 async function loadReviews(){
   const target=$("reviewList");
@@ -132,7 +186,7 @@ async function review(id,status,button){
   }catch(error){message(error.message);button.disabled=false;}
 }
 $("connect").addEventListener("click",()=>{sessionStorage.setItem("nattukaar_admin_key",keyInput.value.trim());load();});
-$("refresh").addEventListener("click",load);
+$("refresh").addEventListener("click",()=>{load();loadDriverApplications();});
 $("schema").addEventListener("click",inspectSchema);
 $("forget").addEventListener("click",()=>{sessionStorage.removeItem("nattukaar_admin_key");keyInput.value="";$("list").innerHTML="";message("Admin key cleared from this browser session.");});
 if(keyInput.value)load();
