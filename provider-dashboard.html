@@ -133,7 +133,8 @@ body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
   </form>
  </div>
 </section>
-\n<main class="wrap main">
+
+<main class="wrap main">
 <section class="welcome"><div><div class="eyebrow">NEARESTOR PROVIDER WORKSPACE</div><h1 id="greeting">Loading your dashboard…</h1><p class="sub">Manage customer requests, coordinate job details and agree on payment here.</p></div><button class="btn primary" id="jumpBookings">View bookings ↓</button></section><nav class="dashboard-tabs" aria-label="Provider workspace sections"><button type="button" data-dashboard-tab="instantRequests" class="active" aria-current="page">Instant Requests</button><button type="button" data-dashboard-tab="bookings">Customer Bookings</button><button type="button" data-dashboard-tab="bookingHistory">Booking History</button><button type="button" data-dashboard-tab="reviews">Reviews</button></nav><section class="panel availability-workspace" id="availabilityPanel" aria-label="Available Now activation"><div class="availability-heading"><div><strong class="availability-title">🚕 Available Now</strong><div id="availabilityState" aria-live="polite" style="font-size:11px;font-weight:700;color:#087b3c;margin-top:3px">Checking…</div><small id="availabilityTimer" class="muted" style="font-size:11px">30-minute auto-off</small></div></div><div class="availability-pricing" aria-label="Activation price breakdown"><div class="availability-price-row"><span>Activation fee</span><strong>₹5.00</strong></div><div class="availability-price-row availability-discount"><span>Promotional discount</span><strong>−₹5.00</strong></div><div class="availability-price-row total"><span>Amount payable</span><strong>₹0.00</strong></div></div><div id="availabilityNotice" class="availability-notice" role="status" aria-live="polite"></div><button class="btn primary" id="availabilityToggle" type="button">Turn Available ON</button></section>
 <div id="pageError" hidden class="error"></div>
 <div class="layout">
@@ -185,7 +186,8 @@ async function init(){
   $('providerLanguageSelect').value=account.language||'en';
   $('providerLanguageSelect').addEventListener('change',async function(){const select=this,status=$('providerLanguageStatus');select.disabled=true;status.textContent='Saving…';try{const result=await jsonFetch('/api/account/language',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:select.value})});account.language=result.language;window.nearestorAccountLanguage=result.language;if(window.nattukaarSetLanguage)window.nattukaarSetLanguage(result.language);status.textContent='Language preference saved.';}catch(err){status.textContent=err.message;select.value=account.language||'en';}finally{select.disabled=false;}});
   const profileResult=await jsonFetch('/api/provider/profile');
-  const driverCategory=(profileResult.profile?.category_slug||'').toLowerCase();\n  if(driverCategory.includes('taxi')||driverCategory.includes('auto-rickshaw')||driverCategory.includes('driver')){
+  const driverCategory=(profileResult.profile?.category_slug||'').toLowerCase();
+  if(driverCategory.includes('taxi')||driverCategory.includes('auto-rickshaw')||driverCategory.includes('driver')){
    const onboarding=await jsonFetch('/api/provider/driver-onboarding');
    if(!onboarding.application||onboarding.application.status!=='verified'){
     $('driverOnboardingGate').hidden=false;
