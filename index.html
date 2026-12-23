@@ -1883,6 +1883,7 @@ function esc(s) {
 /* Smart Nearby Search: interpret common local-service phrases without an external AI dependency. */
 function applySmartNearbySearch(raw){
  const original=String(raw||"").trim(), q=original.toLowerCase();
+ if(!window.NEARESTOR_CATEGORY_PAGE){if(original)location.href='/category.html?query='+encodeURIComponent(original);return;}
  if(!q)return;
  const nearby=/\b(near me|nearby|closest|nearest|around me|near my location)\b/.test(q);
  let cleaned=q.replace(/\b(near me|nearby|closest|nearest|around me|near my location)\b/g," ").replace(/\s+/g," ").trim();
@@ -2517,7 +2518,7 @@ function attachPlaceAutocomplete(inputId, boxId, onSelect) {
 })();
 const searchLocallyBtn=$('searchLocallyBtn');
 if(searchLocallyBtn)searchLocallyBtn.addEventListener('click',function(){
- location.href='/categories.html?nearby=1';
+ location.href='/category.html?nearby=1';
 });
 const headerSearchForm=$('headerSearchForm'),headerSearchInput=$('headerSearchInput'),headerSearchSuggestions=$('headerSearchSuggestions');
 const advancedSearchToggle=$('advancedSearchToggle'),advancedSearchPanel=$('advancedSearchPanel');
