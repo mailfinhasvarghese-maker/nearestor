@@ -196,6 +196,14 @@ async function getAccount(request, db) {
   if (account) await db.prepare("UPDATE user_sessions SET expires_at=datetime('now','+30 days') WHERE token_hash=? AND expires_at<datetime('now','+29 days')").bind(tokenHash).run();
   return account;
 }
+
+async function providerDriverVerificationRequired(account, db) {
+  const category=await db.prepare("SELECT c.slug FROM providers p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?").bind(account.provider_id).first();
+  if(String(category?.slug||"").toLowerCase()!=="taxi-transportation")return false;
+  const application=await db.prepare("SELECT status FROM provider_driver_onboarding WHERE provider_id=?").bind(account.provider_id).first();
+  return application?.status!=="verified";
+}
+
 async function getDeliveryMembership(request, db) {
   const account = await getAccount(request, db);
   if (!account) return { error: "Please sign in.", status: 401 };
@@ -645,6 +653,7 @@ export default {
       if (path === "/api/provider/availability" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         await env.DB.prepare("UPDATE providers SET is_available=0,available_until=NULL WHERE id=? AND is_available=1 AND (available_until IS NULL OR available_until<=datetime('now'))").bind(account.provider_id).run();
         const p=await env.DB.prepare("SELECT is_available,available_until,CASE WHEN is_available=1 AND available_until>datetime('now') THEN 1 ELSE 0 END AS available_now FROM providers WHERE id=?").bind(account.provider_id).first();
         return respond({available:!!p?.available_now,available_until:p?.available_until||null});
@@ -652,6 +661,7 @@ export default {
       if (path === "/api/provider/availability" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const body=await request.json(), enabled=body.available===true;
         if(enabled){
           const provider=await env.DB.prepare("SELECT id,status,is_available,available_until FROM providers WHERE id=?").bind(account.provider_id).first();
@@ -674,6 +684,7 @@ export default {
       if (path === "/api/provider/reviews" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const result=await env.DB.prepare("SELECT id,reviewer_name,rating,review_text,provider_reply,created_at FROM customer_reviews WHERE provider_id=? AND status='published' ORDER BY created_at DESC LIMIT 100").bind(account.provider_id).all();
         const summary=await env.DB.prepare("SELECT ROUND(AVG(rating),1) AS average_rating,COUNT(*) AS review_count FROM customer_reviews WHERE provider_id=? AND status='published'").bind(account.provider_id).first();
         return respond({reviews:result.results||[],average_rating:summary?.average_rating??null,review_count:Number(summary?.review_count||0)});
@@ -681,6 +692,7 @@ export default {
       if (path === "/api/provider/review-reply" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const body=await request.json(), id=Number.parseInt(body.review_id,10), reply=String(body.reply||"").trim().slice(0,1000);
         if(!Number.isInteger(id)||id<1||!reply) return respond({error:"Write a reply before saving."},400);
         const result=await env.DB.prepare("UPDATE customer_reviews SET provider_reply=? WHERE id=? AND provider_id=? AND status='published'").bind(reply,id,account.provider_id).run();
@@ -690,12 +702,14 @@ export default {
       if (path === "/api/provider/bookings" && request.method === "GET") {
         const account = await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const result = await env.DB.prepare("SELECT id,customer_name,customer_phone,customer_email,service_date,service_location,details,status,created_at,provider_quote,provider_quote_note,customer_counter_offer,customer_counter_note FROM booking_requests WHERE provider_id=? ORDER BY created_at DESC LIMIT 200").bind(account.provider_id).all();
         return respond({bookings:result.results||[]});
       }
       if (path === "/api/provider/booking-quote" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const body = await request.json();
         const id = Number.parseInt(body.booking_request_id,10);
         const quote = Number(body.quote);
@@ -725,6 +739,7 @@ export default {
       if (path === "/api/provider/booking-status" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const body = await request.json();
         const id = Number.parseInt(body.booking_request_id,10);
         const requestedStatus = String(body.status||"").toLowerCase();
@@ -1772,12 +1787,14 @@ export default {
       if (path === "/api/provider/service-requests" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const rows=await env.DB.prepare("SELECT r.id,r.customer_name,r.customer_phone,r.service_location,r.service_date,r.details,r.created_at,c.name AS category_name,sc.name AS subcategory_name,x.status,x.quote,x.quote_note,x.response_at FROM service_request_recipients x JOIN service_requests r ON r.id=x.request_id JOIN categories c ON c.id=r.category_id LEFT JOIN categories sc ON sc.id=r.subcategory_id WHERE x.provider_id=? ORDER BY r.created_at DESC LIMIT 200").bind(account.provider_id).all();
         return respond({requests:rows.results||[]});
       }
       if (path === "/api/provider/service-request-response" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
         if(!account || account.role!=="provider" || !account.provider_id) return respond({error:"Sign in with a provider account."},401);
+        if(await providerDriverVerificationRequired(account,env.DB))return respond({error:"Complete driver verification before accessing provider operations."},403);
         const body=await request.json(), id=Number.parseInt(body.request_id,10), status=String(body.status||"").toLowerCase(), quote=body.quote===""||body.quote==null?null:Number(body.quote), note=String(body.note||"").trim().slice(0,1000);
         if(!Number.isInteger(id)||id<1||!["interested","declined"].includes(status)||(quote!==null&&(!Number.isFinite(quote)||quote<0||quote>100000000))) return respond({error:"Provide a valid request response and optional quote."},400);
         const row=await env.DB.prepare("SELECT x.id FROM service_request_recipients x JOIN service_requests r ON r.id=x.request_id WHERE x.request_id=? AND x.provider_id=? AND r.status='open'").bind(id,account.provider_id).first();
