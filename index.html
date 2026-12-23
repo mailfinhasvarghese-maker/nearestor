@@ -1884,6 +1884,7 @@ function esc(s) {
 function applySmartNearbySearch(raw){
  const original=String(raw||"").trim(), q=original.toLowerCase();
  if(!window.NEARESTOR_CATEGORY_PAGE){if(original)location.href='/category.html?query='+encodeURIComponent(original);return;}
+ if(!window.NEARESTOR_CATEGORY_PAGE){if(original)location.href='/category.html?query='+encodeURIComponent(original);return;}
  if(!q)return;
  const nearby=/\b(near me|nearby|closest|nearest|around me|near my location)\b/.test(q);
  let cleaned=q.replace(/\b(near me|nearby|closest|nearest|around me|near my location)\b/g," ").replace(/\s+/g," ").trim();
