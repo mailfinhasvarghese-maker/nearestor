@@ -2852,16 +2852,27 @@ initProviderMap();
      const params=new URLSearchParams(location.search);
      const requestedCategory=params.get('category')||'';
      const requestedSubcategory=params.get('subcategory')||'';
+     const requestedQuery=params.get('query')||'';
      if(requestedCategory&&$('catFilter')&&[...$('catFilter').options].some(option=>option.value===requestedCategory))$('catFilter').value=requestedCategory;
      const selected=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase())||serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedCategory.toLowerCase());
      const selectedSlug=String(selected?.slug||'').toLowerCase();const englishTitle=({'service-repair':'Service / Repair','labour-skilled-workers':'Labours & Skilled Workers','labours-skilled-workers':'Labours & Skilled Workers'}[selectedSlug]||selected?.name||'Local service providers');const title=selected?(document.documentElement.lang==='ml'?(selected.name_ml||selected.name):document.documentElement.lang==='hi'?(selected.name_hi||selected.name):englishTitle):'Local service providers';
-     $('categoryPageTitle').textContent=title+' near you';
-     document.title=title+' Near You | Nearestor';
-     $('categoryPageDescription').textContent='Browse active '+title.toLowerCase()+' providers near your location. Allow location access to sort and filter nearby results.';
-     localSearchActive=true;
-     $('mapStatus').textContent='Finding '+title.toLowerCase()+' providers near your location…';
-     requestCustomerLocation();
-     render();
+     if(requestedQuery){
+       $('keyword').value=requestedQuery;
+       $('categoryPageTitle').textContent='Search results for “'+requestedQuery+'”';
+       document.title='Search: '+requestedQuery+' | Nearestor';
+       $('categoryPageDescription').textContent='Matching local service providers. Refine your search or browse the results below.';
+       localSearchActive=false;
+       $('mapStatus').textContent='Showing providers matching your search.';
+       render();renderMap();
+     }else{
+       $('categoryPageTitle').textContent=title+' near you';
+       document.title=title+' Near You | Nearestor';
+       $('categoryPageDescription').textContent='Browse active '+title.toLowerCase()+' providers near your location. Allow location access to sort and filter nearby results.';
+       localSearchActive=true;
+       $('mapStatus').textContent='Finding '+title.toLowerCase()+' providers near your location…';
+       requestCustomerLocation();
+       render();
+     }
      setTimeout(()=>$('providers')?.scrollIntoView({behavior:'smooth',block:'start'}),250);
    } catch (error) {
      console.error('Category results page initialization failed:', error);
