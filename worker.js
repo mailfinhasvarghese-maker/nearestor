@@ -1745,7 +1745,7 @@ export default {
         if(!doc?.object_key)return new Response("Document not found.",{status:404});
         const object=await env.IMAGES.get(doc.object_key);
         if(!object)return new Response("Document not found.",{status:404});
-        return new Response(object.body,{status:200,headers:{"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":(url.searchParams.get("download")==="1"?"attachment":"inline")+"; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+        return new Response(object.body,{status:200,headers:{...headers,"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":(url.searchParams.get("download")==="1"?"attachment":"inline")+"; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
       }
       if (path === "/api/admin/driver-onboarding" && request.method === "PATCH") {
         if (!isMainAdmin) return respond({error:"Super admin access required."},403);
