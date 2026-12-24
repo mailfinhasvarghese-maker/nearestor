@@ -5,6 +5,8 @@
 <title>Provider Dashboard | Nearestor</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
+/* Ensure native hidden state wins over layout display rules for driver vehicle fields. */
+#driverVehicleFields[hidden],#driverVehicleHeading[hidden],.driver-vehicle-doc[hidden]{display:none!important}
 /* Professional driver-photo verification feedback */
 .driver-photo-status{max-width:520px;margin:10px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#f8fafc;font-size:13px;line-height:1.5}
 .driver-photo-status strong{display:block;font-size:15px;margin-bottom:5px}
