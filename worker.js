@@ -757,7 +757,7 @@ export default {
         const body=await request.json(), id=Number.parseInt(body.review_id,10), reply=String(body.reply||"").trim().slice(0,1000);
         if(!Number.isInteger(id)||id<1||!reply) return respond({error:"Write a reply before saving."},400);
         const result=await env.DB.prepare("UPDATE customer_reviews SET provider_reply=? WHERE id=? AND provider_id=? AND status='published'").bind(reply,id,account.provider_id).run();
-        if(!result.meta || result.meta.changes!==1) return respond({error:"Published review not found for this provider."},404);
+        if(!result.meta || result.meta.changes<1) return respond({error:"Published review not found for this provider."},404);
         return respond({ok:true,message:"Reply saved."});
       }
       if (path === "/api/provider/bookings" && request.method === "GET") {
@@ -849,6 +849,29 @@ export default {
         const object=await env.IMAGES.get("category-icons/"+iconId);
         if(!object) return new Response("Image not found.",{status:404,headers:{"Cache-Control":"public, max-age=300"}});
         return new Response(object.body,{status:200,headers:{"Content-Type":object.httpMetadata?.contentType||"image/png","Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"}});
+      }
+
+      // In-app notifications for the signed-in account (rows come from migration 0007 triggers).
+      if (path === "/api/notifications" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account) return respond({error:"Please sign in."},401);
+        try{
+          const rows=await env.DB.prepare("SELECT id,kind,ref_id,status,link,created_at,read_at FROM notifications WHERE account_id=? ORDER BY id DESC LIMIT 30").bind(account.id).all();
+          const unread=await env.DB.prepare("SELECT COUNT(*) AS total FROM notifications WHERE account_id=? AND read_at IS NULL").bind(account.id).first();
+          return respond({notifications:rows.results||[],unread:Number(unread?.total||0)});
+        }catch(error){
+          // Before the migration is applied the bell simply stays empty.
+          if(String(error.message||"").includes("no such table")) return respond({notifications:[],unread:0});
+          throw error;
+        }
+      }
+      if (path === "/api/notifications/read" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account) return respond({error:"Please sign in."},401);
+        const body=await request.json().catch(()=>({})), upTo=Number.parseInt(body.up_to,10);
+        if(!Number.isInteger(upTo)||upTo<1) return respond({error:"Provide the newest notification id that was seen."},400);
+        await env.DB.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE account_id=? AND read_at IS NULL AND id<=?").bind(account.id,upTo).run();
+        return respond({ok:true});
       }
 
       // Coarse visitor region from Cloudflare, used only to pick the default language.
@@ -1770,7 +1793,7 @@ export default {
           "UPDATE providers SET status = ? WHERE id = ? AND status = 'pending'"
         ).bind(status, providerId).run();
 
-        if (!result.meta || result.meta.changes !== 1) {
+        if (!result.meta || result.meta.changes < 1) {
           return respond({ error: "Pending provider not found or already reviewed." }, 404);
         }
 
@@ -1832,7 +1855,7 @@ export default {
           const result = await env.DB.prepare(
             "UPDATE customer_reviews SET status = ? WHERE id = ? AND status = 'pending'"
           ).bind(status, reviewId).run();
-          if (!result.meta || result.meta.changes !== 1) {
+          if (!result.meta || result.meta.changes < 1) {
             return respond({ error: "Pending review not found or already reviewed." }, 404);
           }
           return respond({ ok: true, review_id: reviewId, status, message: status === "published" ? "Review published." : "Review rejected." });
