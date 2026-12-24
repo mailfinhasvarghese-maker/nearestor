@@ -1280,14 +1280,14 @@ export default {
         if(!row)return respond({error:"This delivery is not assigned to your account."},404);
         if(action==="accept_assignment"){
           if(row.assignment_status!=="offered")return respond({error:"This delivery offer is no longer waiting for your response."},409);
-          const accepted=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='accepted',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(requestId,account.id).run();
+          const accepted=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='accepted',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered' AND offered_at>datetime('now','-2 minutes') AND EXISTS (SELECT 1 FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id WHERE ass.request_id=delivery_dispatch_attempts.request_id AND ass.delivery_person_account_id=delivery_dispatch_attempts.delivery_person_account_id AND r.status='accepted')").bind(requestId,account.id).run();
           if(!accepted.meta.changes)return respond({error:"This delivery offer has expired or was reassigned. Refresh your deliveries."},409);
           await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assignment_accepted','')").bind(requestId,membership.partner_id,account.id).run();
           return respond({ok:true,message:"Delivery accepted. You can now collect the parcel."});
         }
         if(action==="decline_assignment"){
           if(row.assignment_status!=="offered")return respond({error:"Only a new offer can be declined."},409);
-          const declined=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='declined',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(requestId,account.id).run();
+          const declined=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='declined',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered' AND offered_at>datetime('now','-2 minutes') AND EXISTS (SELECT 1 FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id WHERE ass.request_id=delivery_dispatch_attempts.request_id AND ass.delivery_person_account_id=delivery_dispatch_attempts.delivery_person_account_id AND r.status='accepted')").bind(requestId,account.id).run();
           if(!declined.meta.changes)return respond({error:"This delivery offer has expired or was reassigned. Refresh your deliveries."},409);
           await env.DB.batch([
             env.DB.prepare("DELETE FROM delivery_request_assignments WHERE request_id=? AND delivery_person_account_id=?").bind(requestId,account.id),

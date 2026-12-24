@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated, disposable SQLite QA for Nearestor migrations 0002-0005.
+"""Automated, disposable SQLite QA for Nearestor migrations 0002-0006.
 
 Uses only Python's standard library. No live D1 database or production secrets
 are accessed. The test database exists only in memory and is discarded at exit.
@@ -24,6 +24,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "0003_drop_legacy_tables.sql",
             "0004_add_business_and_category_foundation.sql",
             "0005_password_reset_tokens.sql",
+            "0006_automatic_delivery_dispatch.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -36,6 +37,8 @@ class SchemaFoundationTests(unittest.TestCase):
             "business_profiles", "business_branches",
             "business_profile_members", "category_translations",
             "category_aliases", "password_reset_tokens",
+            "delivery_person_presence", "delivery_person_ratings",
+            "delivery_dispatch_attempts", "delivery_partner_dispatch_settings",
         }
         expected_indexes = {
             "idx_business_profiles_owner",
@@ -46,6 +49,8 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_business_members_account",
             "idx_category_aliases_category",
             "idx_category_aliases_lookup", "idx_password_reset_tokens_expiry",
+            "idx_delivery_presence_available", "idx_delivery_ratings_person",
+            "idx_delivery_dispatch_pending",
             "idx_password_reset_tokens_account",
         }
         rows = self.db.execute(
@@ -273,6 +278,49 @@ class SchemaFoundationTests(unittest.TestCase):
 
     def test_foreign_key_integrity(self):
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_dispatch_offer_acceptance_is_fresh_and_still_assigned(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE delivery_requests (id INTEGER PRIMARY KEY, status TEXT NOT NULL);
+            CREATE TABLE delivery_request_assignments (
+                request_id INTEGER NOT NULL, delivery_person_account_id INTEGER NOT NULL,
+                PRIMARY KEY(request_id)
+            );
+            CREATE TABLE delivery_dispatch_attempts (
+                request_id INTEGER NOT NULL, delivery_person_account_id INTEGER NOT NULL,
+                status TEXT NOT NULL, offered_at TEXT NOT NULL, responded_at TEXT
+            );
+            INSERT INTO delivery_requests VALUES (1, 'accepted'), (2, 'accepted'), (3, 'cancelled');
+            INSERT INTO delivery_request_assignments VALUES (1, 10), (2, 20), (3, 30);
+            INSERT INTO delivery_dispatch_attempts VALUES
+                (1, 10, 'offered', datetime('now'), NULL),
+                (2, 20, 'offered', datetime('now','-3 minutes'), NULL),
+                (3, 30, 'offered', datetime('now'), NULL);
+        """)
+        update = """UPDATE delivery_dispatch_attempts
+            SET status='accepted', responded_at=CURRENT_TIMESTAMP
+            WHERE request_id=? AND delivery_person_account_id=? AND status='offered'
+              AND offered_at>datetime('now','-2 minutes')
+              AND EXISTS (
+                SELECT 1 FROM delivery_request_assignments ass
+                JOIN delivery_requests r ON r.id=ass.request_id
+                WHERE ass.request_id=delivery_dispatch_attempts.request_id
+                  AND ass.delivery_person_account_id=delivery_dispatch_attempts.delivery_person_account_id
+                  AND r.status='accepted'
+              )"""
+        self.assertEqual(db.execute(update, (1, 10)).rowcount, 1)
+        self.assertEqual(db.execute(update, (2, 20)).rowcount, 0)
+        self.assertEqual(db.execute(update, (3, 30)).rowcount, 0)
+        self.assertEqual(
+            db.execute("SELECT status FROM delivery_dispatch_attempts WHERE request_id=1").fetchone()[0],
+            "accepted",
+        )
+        self.assertEqual(
+            db.execute("SELECT status FROM delivery_dispatch_attempts WHERE request_id=2").fetchone()[0],
+            "offered",
+        )
+        db.close()
 
     def test_worker_has_no_request_time_schema_bootstrap(self):
         worker = (ROOT / "worker.js").read_text(encoding="utf-8")
