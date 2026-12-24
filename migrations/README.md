@@ -67,6 +67,12 @@ reviewed, explicitly approved SQL rollout with before/after verification.
   ratings, dispatch attempts and partner dispatch settings. It was applied
   manually and verified on production on 2026-12-19.
 
+- `0007_notifications.sql` adds the `notifications` table and the triggers that
+  fill it. **Not applied to production.** Deploy the Worker first: D1 counts
+  trigger writes in `meta.changes`, so row-count checks must use `< 1`, never
+  `!== 1`. Then run this one file by hand:
+  `npx wrangler d1 execute kerala-marketplace-db --remote --file migrations/0007_notifications.sql`
+
 ## Backup and rollback policy
 
 - Export and verify a backup before each production schema change.
