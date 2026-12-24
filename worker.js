@@ -1699,9 +1699,8 @@ export default {
 
       // Admin review of transport driver onboarding and private verification documents.
       if (path === "/api/admin/driver-onboarding" && request.method === "GET") {
-        if (!env.ADMIN_API_KEY) return respond({error:"Admin authentication is not configured."},503);
-        if (!(await isAdminKey(request,env))) return respond({error:"Unauthorized."},401);
-        const result=await env.DB.prepare("SELECT o.provider_id,o.service_type,o.personal_json,o.vehicle_json,o.documents_json,o.status,o.review_note,o.submitted_at,o.verified_at,o.updated_at,p.business_name,p.contact_name,p.phone,p.email,p.status AS provider_status,c.name AS category_name FROM provider_driver_onboarding o JOIN providers p ON p.id=o.provider_id LEFT JOIN categories c ON c.id=p.category_id WHERE o.status IN ('submitted','under_review','rejected','verified') ORDER BY CASE o.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,o.submitted_at DESC LIMIT 300").all();
+        if (!isMainAdmin) return respond({error:"Super admin access required."},403);
+        const result=await env.DB.prepare("SELECT o.provider_id,o.service_type,o.personal_json,o.vehicle_json,o.documents_json,o.status,o.review_note,o.submitted_at,o.verified_at,o.updated_at,p.business_name,p.contact_name,p.phone,p.email,p.status AS provider_status,c.name AS category_name FROM provider_driver_onboarding o JOIN providers p ON p.id=o.provider_id LEFT JOIN categories c ON c.id=p.category_id ORDER BY CASE o.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 WHEN 'rejected' THEN 2 WHEN 'verified' THEN 3 ELSE 4 END,o.submitted_at DESC LIMIT 500").all();
         const applications=(result.results||[]).map(row=>{
           let personal={},vehicle={},documents={};
           try{personal=JSON.parse(row.personal_json||"{}");vehicle=JSON.parse(row.vehicle_json||"{}");documents=JSON.parse(row.documents_json||"{}");}catch(e){}
@@ -1713,8 +1712,7 @@ export default {
         return respond({applications});
       }
       if (path === "/api/admin/driver-document" && request.method === "GET") {
-        if (!env.ADMIN_API_KEY) return new Response("Admin authentication is not configured.",{status:503});
-        if (!(await isAdminKey(request,env))) return new Response("Unauthorized.",{status:401});
+        if (!isMainAdmin) return new Response("Super admin access required.",{status:403});
         const providerId=Number.parseInt(url.searchParams.get("provider_id"),10);
         const documentName=String(url.searchParams.get("document")||"");
         if(!Number.isInteger(providerId)||providerId<1||!["profile_photo","identity_document","licence_document","rc_document","insurance_document","permit_document","fitness_document"].includes(documentName)||!env.IMAGES)return new Response("Document not found.",{status:404});
@@ -1724,7 +1722,7 @@ export default {
         if(!doc?.object_key)return new Response("Document not found.",{status:404});
         const object=await env.IMAGES.get(doc.object_key);
         if(!object)return new Response("Document not found.",{status:404});
-        return new Response(object.body,{status:200,headers:{"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":"inline; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+        return new Response(object.body,{status:200,headers:{"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":(url.searchParams.get("download")==="1"?"attachment":"inline")+"; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
       }
       if (path === "/api/admin/driver-onboarding" && request.method === "PATCH") {
         if (!env.ADMIN_API_KEY) return respond({error:"Admin authentication is not configured."},503);
