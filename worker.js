@@ -1292,6 +1292,20 @@ export default {
         return respond({ok:true,available,message:available?"You are available for automatic delivery assignment. Your location will be refreshed when you update availability.":"You are now offline and will not receive automatic assignments."});
       }
 
+      if (path === "/api/delivery/person/location" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const membership=await env.DB.prepare("SELECT u.partner_id FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id JOIN delivery_person_profiles dp ON dp.partner_id=u.partner_id AND dp.account_id=u.account_id WHERE u.account_id=? AND u.status='active' AND u.role='delivery_person' AND dp.active=1 AND p.status='active' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"This account is not an active delivery person."},403);
+        const body=await request.json(),lat=Number(body.latitude),lng=Number(body.longitude);
+        if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return respond({error:"Share a valid current location."},400);
+        const active=await env.DB.prepare("SELECT r.id FROM delivery_request_assignments ass JOIN delivery_requests r ON r.id=ass.request_id WHERE ass.partner_id=? AND ass.delivery_person_account_id=? AND r.status='out_for_delivery' LIMIT 1").bind(membership.partner_id,account.id).first();
+        if(!active)return respond({error:"Live location updates are allowed only during an active delivery."},409);
+        const updated=await env.DB.prepare("UPDATE delivery_person_presence SET latitude=?,longitude=?,updated_at=CURRENT_TIMESTAMP WHERE partner_id=? AND account_id=? AND available=1 AND updated_at<=datetime('now','-5 seconds')").bind(lat,lng,membership.partner_id,account.id).run();
+        if(!updated.meta.changes)return respond({error:"Location sharing is off or the update was received too soon. Refresh availability and try again."},409);
+        return respond({ok:true,updated_at:new Date().toISOString()});
+      }
+
       if (path === "/api/delivery/person/status" && request.method === "POST") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
@@ -1349,7 +1363,10 @@ export default {
         } else {
           const updated=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status=?").bind(action,requestId,membership.partner_id,row.status).run();
           if(!updated.meta.changes)return respond({error:"Delivery status changed. Refresh and try again."},409);
-          if(action==="delivered")await env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId).run();
+          if(action==="delivered"){
+            await env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId).run();
+            await env.DB.prepare("UPDATE delivery_person_presence SET available=0,latitude=NULL,longitude=NULL,updated_at=CURRENT_TIMESTAMP WHERE partner_id=? AND account_id=?").bind(membership.partner_id,account.id).run();
+          }
         }
         await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,membership.partner_id,account.id,action,"").run();
         return respond({ok:true,status:action,message:action==="pickup_completed"?"Pickup completed.":action==="out_for_delivery"?"Delivery is now out for delivery.":"OTP verified. Delivery marked as delivered."});
@@ -1379,7 +1396,7 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
         if(!["customer","provider"].includes(account.role))return respond({error:"This account cannot view customer delivery requests."},403);
-        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,p.company_name,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,o.otp_hash,o.otp_cipher,o.expires_at,o.attempts,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,rt.rating AS my_rating FROM delivery_requests r JOIN delivery_partners p ON p.id=r.partner_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_delivery_otps o ON o.request_id=r.id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_ratings rt ON rt.request_id=r.id AND rt.customer_account_id=r.customer_account_id WHERE r.customer_account_id=? ORDER BY r.created_at DESC LIMIT 100").bind(account.id).all();
+        const rows=await env.DB.prepare("SELECT r.id,r.pickup_address,r.dropoff_address,r.sender_name,r.sender_phone,r.recipient_name,r.recipient_phone,r.parcel_category,r.weight_kg,r.fragile,r.road_distance_km,r.estimated_minutes,r.quoted_fee_inr,r.status,r.created_at,r.updated_at,p.company_name,pa.panchayat_name AS pickup_panchayat,da.panchayat_name AS dropoff_panchayat,o.otp_hash,o.otp_cipher,o.expires_at,o.attempts,ass.delivery_person_account_id,COALESCE(person.display_name,'') AS delivery_person_name,CASE WHEN r.status='out_for_delivery' AND presence.updated_at>=datetime('now','-2 minutes') THEN presence.latitude ELSE NULL END AS delivery_person_latitude,CASE WHEN r.status='out_for_delivery' AND presence.updated_at>=datetime('now','-2 minutes') THEN presence.longitude ELSE NULL END AS delivery_person_longitude,CASE WHEN r.status='out_for_delivery' AND presence.updated_at>=datetime('now','-2 minutes') THEN presence.updated_at ELSE NULL END AS delivery_person_location_updated_at,rt.rating AS my_rating FROM delivery_requests r JOIN delivery_partners p ON p.id=r.partner_id JOIN delivery_panchayats pa ON pa.id=r.pickup_panchayat_id JOIN delivery_panchayats da ON da.id=r.dropoff_panchayat_id LEFT JOIN delivery_delivery_otps o ON o.request_id=r.id LEFT JOIN delivery_request_assignments ass ON ass.request_id=r.id LEFT JOIN user_accounts person ON person.id=ass.delivery_person_account_id LEFT JOIN delivery_person_presence presence ON presence.partner_id=r.partner_id AND presence.account_id=ass.delivery_person_account_id LEFT JOIN delivery_person_ratings rt ON rt.request_id=r.id AND rt.customer_account_id=r.customer_account_id WHERE r.customer_account_id=? ORDER BY r.created_at DESC LIMIT 100").bind(account.id).all();
         const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
         const requests=await Promise.all((rows.results||[]).map(async r=>{
           let otp=null;
