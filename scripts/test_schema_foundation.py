@@ -24,6 +24,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "0003_drop_legacy_tables.sql",
             "0004_add_business_and_category_foundation.sql",
             "0005_password_reset_tokens.sql",
+            "0006_automatic_delivery_dispatch.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -36,6 +37,8 @@ class SchemaFoundationTests(unittest.TestCase):
             "business_profiles", "business_branches",
             "business_profile_members", "category_translations",
             "category_aliases", "password_reset_tokens",
+            "delivery_person_presence", "delivery_person_ratings",
+            "delivery_dispatch_attempts", "delivery_partner_dispatch_settings",
         }
         expected_indexes = {
             "idx_business_profiles_owner",
@@ -46,6 +49,8 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_business_members_account",
             "idx_category_aliases_category",
             "idx_category_aliases_lookup", "idx_password_reset_tokens_expiry",
+            "idx_delivery_presence_available", "idx_delivery_ratings_person",
+            "idx_delivery_dispatch_pending",
             "idx_password_reset_tokens_account",
         }
         rows = self.db.execute(
