@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated, disposable SQLite QA for Nearestor migrations 0002-0006.
+"""Automated, disposable SQLite QA for Nearestor migrations 0002-0007.
 
 Uses only Python's standard library. No live D1 database or production secrets
 are accessed. The test database exists only in memory and is discarded at exit.
@@ -25,6 +25,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "0004_add_business_and_category_foundation.sql",
             "0005_password_reset_tokens.sql",
             "0006_automatic_delivery_dispatch.sql",
+            "0007_notifications.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -39,6 +40,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "category_aliases", "password_reset_tokens",
             "delivery_person_presence", "delivery_person_ratings",
             "delivery_dispatch_attempts", "delivery_partner_dispatch_settings",
+            "notifications",
         }
         expected_indexes = {
             "idx_business_profiles_owner",
@@ -50,7 +52,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_category_aliases_category",
             "idx_category_aliases_lookup", "idx_password_reset_tokens_expiry",
             "idx_delivery_presence_available", "idx_delivery_ratings_person",
-            "idx_delivery_dispatch_pending",
+            "idx_delivery_dispatch_pending", "idx_notifications_account",
             "idx_password_reset_tokens_account",
         }
         rows = self.db.execute(
@@ -321,6 +323,121 @@ class SchemaFoundationTests(unittest.TestCase):
             "offered",
         )
         db.close()
+
+    def test_delivery_notifications_cover_request_status_assignment_and_missed_offer(self):
+        db = self.db
+        accounts = []
+        for email, name in (
+            ("qa-delivery-customer@example.invalid", "QA Delivery Customer"),
+            ("qa-delivery-owner@example.invalid", "QA Delivery Owner"),
+            ("qa-delivery-person@example.invalid", "QA Delivery Person"),
+        ):
+            db.execute(
+                """INSERT INTO user_accounts
+                   (email, display_name, password_salt, password_hash, role, language)
+                   VALUES (?, ?, 'salt', 'hash', 'customer', 'en')""",
+                (email, name),
+            )
+            accounts.append(db.execute(
+                "SELECT id FROM user_accounts WHERE email=?", (email,)
+            ).fetchone()[0])
+        customer_id, owner_id, person_id = accounts
+
+        db.execute(
+            """INSERT INTO delivery_panchayats (district, panchayat_name, code)
+               VALUES ('QA District', 'QA Delivery Panchayat', 'QA-DELIVERY-0007')"""
+        )
+        panchayat_id = db.execute(
+            "SELECT id FROM delivery_panchayats WHERE code='QA-DELIVERY-0007'"
+        ).fetchone()[0]
+        db.execute(
+            """INSERT INTO delivery_partners (company_name, contact_name, phone, email, status)
+               VALUES ('QA Delivery Partner', 'QA Owner', '0000000000',
+                       'qa-delivery-partner@example.invalid', 'active')"""
+        )
+        partner_id = db.execute(
+            "SELECT id FROM delivery_partners WHERE email='qa-delivery-partner@example.invalid'"
+        ).fetchone()[0]
+        db.executemany(
+            """INSERT INTO delivery_partner_users (partner_id, account_id, role, status)
+               VALUES (?, ?, ?, 'active')""",
+            ((partner_id, owner_id, "owner"), (partner_id, person_id, "delivery_person")),
+        )
+        db.execute(
+            """INSERT INTO delivery_person_profiles (partner_id, account_id, phone, active)
+               VALUES (?, ?, '0000000000', 1)""",
+            (partner_id, person_id),
+        )
+        db.execute(
+            """INSERT INTO delivery_requests
+               (customer_account_id, partner_id, pickup_address, pickup_lat, pickup_lng,
+                pickup_panchayat_id, dropoff_address, dropoff_lat, dropoff_lng,
+                dropoff_panchayat_id, sender_name, sender_phone, recipient_name,
+                recipient_phone, parcel_category, weight_kg, road_distance_km,
+                estimated_minutes, quoted_fee_inr)
+               VALUES (?, ?, 'Pickup', 9.9, 76.4, ?, 'Dropoff', 9.91, 76.41, ?,
+                       'Sender', '0000000000', 'Recipient', '0000000000',
+                       'Parcel', 1, 2, 5, 30)""",
+            (customer_id, partner_id, panchayat_id, panchayat_id),
+        )
+        request_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE account_id=? AND kind='delivery_new' AND ref_id=?",
+                (owner_id, request_id),
+            ).fetchone()[0],
+            1,
+        )
+
+        db.execute("UPDATE delivery_requests SET status='accepted' WHERE id=?", (request_id,))
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE account_id=? AND kind='delivery_status' AND ref_id=?",
+                (customer_id, request_id),
+            ).fetchone()[0],
+            1,
+        )
+
+        db.execute(
+            """INSERT INTO delivery_request_assignments
+               (request_id, partner_id, delivery_person_account_id, assigned_by_account_id)
+               VALUES (?, ?, ?, ?)""",
+            (request_id, partner_id, person_id, owner_id),
+        )
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE account_id=? AND kind='delivery_assigned' AND ref_id=?",
+                (person_id, request_id),
+            ).fetchone()[0],
+            1,
+        )
+
+        db.execute(
+            """INSERT INTO delivery_dispatch_attempts
+               (request_id, partner_id, delivery_person_account_id, status, offered_at)
+               VALUES (?, ?, ?, 'offered', CURRENT_TIMESTAMP)""",
+            (request_id, partner_id, person_id),
+        )
+        db.execute(
+            """UPDATE delivery_dispatch_attempts SET status='expired', responded_at=CURRENT_TIMESTAMP
+               WHERE request_id=? AND delivery_person_account_id=?""",
+            (request_id, person_id),
+        )
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE account_id=? AND kind='offer_missed' AND ref_id=?",
+                (owner_id, request_id),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE account_id=? AND kind='offer_missed' AND ref_id=?",
+                (person_id, request_id),
+            ).fetchone()[0],
+            1,
+        )
 
     def test_worker_has_no_request_time_schema_bootstrap(self):
         worker = (ROOT / "worker.js").read_text(encoding="utf-8")
