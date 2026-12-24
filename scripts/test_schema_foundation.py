@@ -22,6 +22,7 @@ class SchemaFoundationTests(unittest.TestCase):
         for filename in (
             "0002_baseline_production_schema.sql",
             "0003_drop_legacy_tables.sql",
+            "0003_provider_driver_onboarding.sql",
             "0004_add_business_and_category_foundation.sql",
             "0005_password_reset_tokens.sql",
             "0006_automatic_delivery_dispatch.sql",
@@ -40,7 +41,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "category_aliases", "password_reset_tokens",
             "delivery_person_presence", "delivery_person_ratings",
             "delivery_dispatch_attempts", "delivery_partner_dispatch_settings",
-            "notifications",
+            "notifications", "provider_driver_onboarding",
         }
         expected_indexes = {
             "idx_business_profiles_owner",
@@ -53,6 +54,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_category_aliases_lookup", "idx_password_reset_tokens_expiry",
             "idx_delivery_presence_available", "idx_delivery_ratings_person",
             "idx_delivery_dispatch_pending", "idx_notifications_account",
+            "idx_provider_driver_onboarding_status",
             "idx_password_reset_tokens_account",
         }
         rows = self.db.execute(
