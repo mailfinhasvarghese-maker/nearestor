@@ -1280,7 +1280,7 @@ export default {
         if(!row)return respond({error:"This delivery is not assigned to your account."},404);
         if(action==="accept_assignment"){
           if(row.assignment_status!=="offered")return respond({error:"This delivery offer is no longer waiting for your response."},409);
-          const accepted=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='accepted',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered'").bind(requestId,account.id).run();
+          const accepted=await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='accepted',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND delivery_person_account_id=? AND status='offered' AND offered_at>datetime('now','-2 minutes')").bind(requestId,account.id).run();
           if(!accepted.meta.changes)return respond({error:"This delivery offer has expired or was reassigned. Refresh your deliveries."},409);
           await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assignment_accepted','')").bind(requestId,membership.partner_id,account.id).run();
           return respond({ok:true,message:"Delivery accepted. You can now collect the parcel."});
