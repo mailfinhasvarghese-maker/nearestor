@@ -1748,8 +1748,7 @@ export default {
         return new Response(object.body,{status:200,headers:{"Content-Type":doc.content_type||object.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":(url.searchParams.get("download")==="1"?"attachment":"inline")+"; filename="+JSON.stringify(String(doc.name||documentName).replace(/[\r\n"]/g,"_")),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
       }
       if (path === "/api/admin/driver-onboarding" && request.method === "PATCH") {
-        if (!env.ADMIN_API_KEY) return respond({error:"Admin authentication is not configured."},503);
-        if (!(await isAdminKey(request,env))) return respond({error:"Unauthorized."},401);
+        if (!isMainAdmin) return respond({error:"Super admin access required."},403);
         const body=await request.json(),providerId=Number.parseInt(body.provider_id,10),status=String(body.status||"").toLowerCase(),note=String(body.review_note||"").trim().slice(0,1000);
         if(!Number.isInteger(providerId)||providerId<1||!["verified","rejected","under_review"].includes(status))return respond({error:"Choose a valid application and review status."},400);
         const current=await env.DB.prepare("SELECT status,service_type,personal_json,vehicle_json,documents_json FROM provider_driver_onboarding WHERE provider_id=?").bind(providerId).first();
