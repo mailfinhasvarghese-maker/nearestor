@@ -4,3 +4,15 @@
 /provider/login/ /provider-login.html 200
 /provider/register /provider-register.html 200
 /provider/register/ /provider-register.html 200
+/admin/bookings /admin-dashboard.html 200
+/admin/bookings/ /admin-dashboard.html 200
+/admin/reviews /admin-dashboard.html 200
+/admin/reviews/ /admin-dashboard.html 200
+/admin/categories /admin-dashboard.html 200
+/admin/categories/ /admin-dashboard.html 200
+/admin/providers /admin-dashboard.html 200
+/admin/providers/ /admin-dashboard.html 200
+/admin/roles /admin-dashboard.html 200
+/admin/roles/ /admin-dashboard.html 200
+/admin/staff /admin-dashboard.html 200
+/admin/staff/ /admin-dashboard.html 200
