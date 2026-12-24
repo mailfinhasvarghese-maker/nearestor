@@ -837,6 +837,7 @@ export default {
         const object = await env.IMAGES.get(imageRow.object_key);
         if (!object) return new Response("Image not found.", { status: 404, headers: { "Cache-Control": "public, max-age=300" } });
         return new Response(object.body, { status: 200, headers: {
+          ...headers,
           "Content-Type": imageRow.content_type || "image/jpeg",
           "Cache-Control": "public, max-age=86400",
           "X-Content-Type-Options": "nosniff"
