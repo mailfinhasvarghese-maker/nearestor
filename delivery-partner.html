@@ -51,7 +51,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(path,method='GET',body){const r=await fetch(API+path,{method,headers:headers(body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed.');return d;}
 function message(text,error=false){const el=$('status');el.textContent=text;el.classList.remove('hidden','error');if(error)el.classList.add('error');}
 function formValues(form){return Object.fromEntries(new FormData(form).entries());}
-function showLogin(msg){location.replace("/delivery-partner-login.html"+(msg?"?message="+encodeURIComponent(msg):""));}
+function showLogin(msg){location.replace("/delivery-login.html"+(msg?"?message="+encodeURIComponent(msg):""));}
 function tab(name){document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+name));}
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
 async function load(){
