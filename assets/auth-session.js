@@ -2,6 +2,9 @@
 (function(){
   const API="https://api.nearestor.com";
   const KEYS=["nattukaar_token","nearestor_delivery_token"];
+  window.addEventListener("storage",event=>{
+    if(KEYS.includes(event.key)&&event.oldValue&&event.newValue!==event.oldValue) location.reload();
+  });
   window.nearestorClearBrowserSessions=async function(){
     const tokens=[...new Set(KEYS.map(key=>localStorage.getItem(key)).filter(Boolean))];
     await Promise.all(tokens.map(async token=>{
