@@ -920,7 +920,7 @@ export default {
       const sessionAccount = await getAccount(request,env.DB);
       const sessionPermissions = (()=>{try{return JSON.parse(sessionAccount?.permissions_json||"[]")}catch{return []}})();
       const isMainAdmin = !!sessionAccount && sessionAccount.role==="admin" && Number(sessionAccount.is_main_admin)===1;
-      const canManageCategories = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("manage_categories"));
+      const canManageCategories = isMainAdmin; // Categories and icons: super admin only.
       const canManageRoles = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("manage_roles"));
       const canManageStaff = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("manage_staff"));
       const canReviewProviders = isMainAdmin || (!!sessionAccount && sessionAccount.role==="staff" && sessionPermissions.includes("review_providers"));
@@ -939,12 +939,12 @@ export default {
         return respond({bookings,stats,limit:1000});
       }
       if (path === "/api/admin/categories" && request.method === "GET") {
-        if(!canManageCategories)return respond({error:"You do not have permission to manage categories."},403);
+        if(!canManageCategories)return respond({error:"Only the super admin can manage categories."},403);
         const result=await env.DB.prepare("SELECT id,name,name_ml,name_hi,slug,description,icon,active,sort_order,parent_id FROM categories ORDER BY COALESCE(parent_id,id),parent_id,sort_order,name").all();
         return respond({categories:result.results||[]});
       }
       if (path === "/api/admin/categories" && request.method === "POST") {
-        if(!canManageCategories)return respond({error:"You do not have permission to manage categories."},403);
+        if(!canManageCategories)return respond({error:"Only the super admin can manage categories."},403);
         const body=await request.json();
         const id=Number.parseInt(body.id,10)||0, name=String(body.name||"").trim().slice(0,100), nameMl=String(body.name_ml||"").trim().slice(0,100), nameHi=String(body.name_hi||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), icon=String(body.icon||"grid").trim(), active=body.active===false?0:1, sortOrder=Number.parseInt(body.sort_order,10)||100, parentId=Number.parseInt(body.parent_id,10)||null;
         if(icon!=="grid"&&!/^\/api\/category-icons\/[1-9][0-9]*$/.test(icon)&&(!icon.startsWith("data:image/png;base64,")||icon.length>82000||!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon)))return respond({error:"Category icon must be a PNG image no larger than 60 KB."},400);
@@ -1030,7 +1030,7 @@ export default {
       if (path === "/api/admin/job-roles" && request.method === "POST") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
         const body=await request.json(), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300);
-        const allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"];
+        const allowed=["manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"];
         const permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
         if(!name)return respond({error:"Job role name is required."},400);
         try { await env.DB.prepare("INSERT INTO job_roles (name,description,permissions_json) VALUES (?,?,?)").bind(name,description,JSON.stringify(permissions)).run(); return respond({ok:true,message:"Job role created."},201); } catch(error) { if(String(error.message||"").includes("UNIQUE"))return respond({error:"A job role with that name already exists."},409); throw error; }
@@ -1536,7 +1536,7 @@ export default {
       }
       if (path === "/api/admin/job-roles" && request.method === "PATCH") {
         if(!canManageRoles)return respond({error:"You do not have permission to manage job roles."},403);
-        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_categories","manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
+        const body=await request.json(), id=Number.parseInt(body.id,10), name=String(body.name||"").trim().slice(0,100), description=String(body.description||"").trim().slice(0,300), allowed=["manage_roles","manage_staff","review_providers","moderate_reviews","view_bookings","manage_delivery"], permissions=Array.isArray(body.permissions)?[...new Set(body.permissions.filter(x=>allowed.includes(x)))]:[];
         if(!Number.isInteger(id)||id<1||!name)return respond({error:"Role ID and name are required."},400);
         await env.DB.prepare("UPDATE job_roles SET name=?,description=?,permissions_json=? WHERE id=?").bind(name,description,JSON.stringify(permissions),id).run();
         return respond({ok:true,message:"Job role updated."});
