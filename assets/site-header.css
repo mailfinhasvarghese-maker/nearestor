@@ -152,3 +152,7 @@ html[lang="ml"] h1 em{display:block}
  .nav .auth-open-btn{min-width:0!important}
  .nav #authButtonLabel{display:none!important}
 }
+
+
+/* Hide the public Login control for every authenticated account type. */
+.nav.is-authenticated .auth-open-btn{display:none!important}
