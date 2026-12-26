@@ -1203,7 +1203,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 }
 </style><style>
 .auth-alternatives{display:grid;gap:10px;margin-top:16px;text-align:center}.auth-alternatives .auth-provider-btn{width:100%;justify-content:center}.auth-alternatives p{margin:0}
-</style><link rel="stylesheet" href="/assets/site-header.css?v=9"><script src="/assets/auth-session.js?v=1"></script></head>
+</style><link rel="stylesheet" href="/assets/site-header.css?v=10"><script src="/assets/auth-session.js?v=1"></script></head>
 
 <body>
 
@@ -1217,9 +1217,10 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
       <span class="eyebrow"><span class="dot"></span> LOCAL SERVICES, MADE SIMPLE</span>
       <h1>Find trusted services <em>near you.</em></h1>
       <p>Discover local taxi providers, rentals, skilled workers and service professionals across Kerala.</p>
+      <button type="button" class="btn outline" id="instantRequestBtn">✦ Send one request to nearby providers</button>
     </div>
+    <h2 class="cat-heading">What do you need today?</h2>
     <div class="categories" id="categoryCards" aria-label="Browse all Nearestor service categories"></div>
-    <button type="button" class="btn outline" id="instantRequestBtn">✦ Send one request to nearby providers</button>
   </div>
 </section>
 
@@ -1250,7 +1251,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
   </div>
 </section>
 
-<section class="map-section" aria-label="Map of local service providers"><div class="wrap"><div id="mapPanel"><div class="map-tools"><div><strong>Providers near you</strong><div class="map-note" id="mapStatus">Allow location to sort providers by distance, or search by district.</div><div id="locationGreeting" class="location-greeting" aria-live="polite" hidden></div></div><div class="location-row"><button class="btn light" type="button" id="useMyLocation">Use my current location</button><button class="btn outline" type="button" id="clearLocation">Clear location</button></div></div><div class="map-explorer"><div id="providerMap" role="application" aria-label="Map showing service providers"></div></div></div></div></section>
+<section class="map-section" aria-label="Map of local service providers"><div class="wrap"><div id="mapPanel"><div class="map-tools"><div><strong>Available services on the map</strong><div class="map-note" id="mapStatus">Allow location to sort providers by distance, or search by district.</div><div id="locationGreeting" class="location-greeting" aria-live="polite" hidden></div></div><div class="location-row"><button class="btn light" type="button" id="useMyLocation">Use my current location</button><button class="btn outline" type="button" id="clearLocation">Clear location</button></div></div><div class="map-explorer"><div id="providerMap" role="application" aria-label="Map showing service providers"></div></div></div></div></section>
 
 
 <section class="section providers" id="providers">
@@ -1369,6 +1370,8 @@ const $ = id => document.getElementById(id);
   "Find providers":"സേവനദാതാക്കളെ കണ്ടെത്തുക",
   "How it works":"ഇത് എങ്ങനെ പ്രവർത്തിക്കുന്നു",
   "Customer sign in":"ഉപഭോക്തൃ ലോഗിൻ",
+  "What do you need today?":"ഇന്ന് നിങ്ങൾക്ക് എന്താണ് വേണ്ടത്?",
+  "Available services on the map":"ലഭ്യമായ സേവനങ്ങൾ മാപ്പിൽ",
   "LOCAL SERVICES, MADE SIMPLE":"പ്രാദേശിക സേവനങ്ങൾ ഇനി എളുപ്പത്തിൽ",
   "Find trusted services":"വിശ്വസനീയമായ സേവനങ്ങൾ കണ്ടെത്തൂ",
   "near you.":"നിങ്ങൾക്ക് സമീപം.",
@@ -1524,6 +1527,8 @@ const $ = id => document.getElementById(id);
   "Loading": "लोड हो रहा है",
   "Loading local providers…": "स्थानीय सेवा प्रदाता लोड हो रहे हैं…",
   "DISCOVER LOCAL PROVIDERS": "स्थानीय सेवा प्रदाता खोजें",
+  "What do you need today?": "आज आपको क्या चाहिए?",
+  "Available services on the map": "मानचित्र पर उपलब्ध सेवाएँ",
   "Providers to explore": "देखने के लिए सेवा प्रदाता",
   "Active providers registered on Nearestor.": "Nearestor पर पंजीकृत सक्रिय सेवा प्रदाता।",
   "Clear filters ↺": "फ़िल्टर हटाएँ ↺",
@@ -1792,7 +1797,8 @@ function renderMap(){
    if(Number.isFinite(p.distanceKm))popup.innerHTML+="<br>"+p.distanceKm.toFixed(1)+" km away";
    const btn=document.createElement("button");btn.type="button";btn.textContent="View profile";btn.onclick=()=>window.nattukaarProfile(p.id);
    popup.appendChild(document.createElement("br"));popup.appendChild(btn);
-   providerMarkers.addLayer(L.marker([p.latitude,p.longitude]).bindPopup(popup));
+   const pin=L.divIcon({className:"nz-pin",html:'<i></i><span>'+esc(p.category||p.service||"Service")+'</span>',iconSize:[0,0],popupAnchor:[0,-40]});
+   providerMarkers.addLayer(L.marker([p.latitude,p.longitude],{icon:pin,title:p.name,alt:p.name}).bindPopup(popup));
  });
  if(customerLocation){providerMarkers.addLayer(L.circleMarker([customerLocation.lat,customerLocation.lng],{radius:8,color:"#173C69",fillColor:"#32a66b",fillOpacity:.9}).bindPopup("Your current location"));}
  if(!localSearchActive){if(located.length&&customerLocation){providerMap.fitBounds([[customerLocation.lat,customerLocation.lng],...located.map(p=>[p.latitude,p.longitude])],{padding:[25,25],maxZoom:13});}
@@ -3067,6 +3073,7 @@ body:not(.category-results-page) #providers{display:none!important}
 </style>
 
 <script></script>
+<link rel="stylesheet" href="/assets/home.css?v=1">
 </body>
 </html>
 
