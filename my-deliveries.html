@@ -51,4 +51,5 @@ $("list").addEventListener("click",async e=>{
 $("loginBtn").addEventListener("click",async()=>{const b=$("loginBtn");b.disabled=true;try{const r=await fetch(API+"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:$("email").value,password:$("password").value})});const d=await r.json();if(!r.ok)throw Error(d.error||"Sign in failed.");token=d.token;localStorage.setItem(key,token);await load();}catch(e){$("loginMsg").hidden=false;$("loginMsg").className="notice error";$("loginMsg").textContent=e.message;}finally{b.disabled=false;}});
 if(token){$("app").hidden=false;load();}else showLogin();
 setInterval(()=>{if(token&&!document.hidden&&Date.now()-lastLoaded>=12000)load();},12000);
-</script></body></html>
+</script><link rel="stylesheet" href="/assets/portal.css?v=1">
+</body></html>

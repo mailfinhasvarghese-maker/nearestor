@@ -1,0 +1,43 @@
+/* Approved redesign: dashboards and customer pages. Look only; loaded last. */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+body{background:#f7faf9!important;color:#173c69;font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif!important}
+h1,h2,h3{color:#173c69}
+.btn,.tab,main button,main input,main select,main textarea{font-family:inherit}
+.btn{border-radius:12px;font-weight:700}
+.primary,.btn.primary{background:#176b4d!important;border-color:#176b4d!important;color:#fff!important}
+.soft,.btn.soft{background:#e8f6f1;color:#176b4d}
+.panel,.card{border-radius:22px!important;border-color:#e6edf2!important;box-shadow:0 8px 24px #173c6912!important}
+.booking{border-radius:18px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:12px}
+:focus-visible{outline:3px solid #20b486;outline-offset:2px}
+
+/* Dashboard header and side menu */
+header.top{background:#173c69!important;border-bottom:0!important}
+header.top .portal-brand,header.top .portal-brand small{color:#fff!important}
+header.top .portal-brand img{content:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M12 1.5a9 9 0 0 0-9 9c0 5.5 6.5 10 9 12 2.5-2 9-6.5 9-12a9 9 0 0 0-9-9z%22 fill=%22%2320b486%22/%3E%3Cpath d=%22M8.5 14V7.5l7 6.5V7.5%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222%22/%3E%3C/svg%3E")}
+header.top .nav-actions .btn{background:#2a5286!important;border-color:#2a5286!important;color:#fff!important}
+header.top .refresh-message{color:#e8f6f1}
+.sidebar.panel{background:#173c69!important;color:#fff;border:0!important}
+.sidebar h3{color:#fff}
+.sidebar p,.sidebar .muted,.sidebar .account-email,.sidebar #profileSummary,.sidebar #profileSummary *{color:#e8f6f1!important}
+.sidebar .menu a.btn{background:transparent!important;border-color:transparent!important;color:#fff!important}
+.sidebar .menu a.btn:hover{background:#2a5286!important}
+.sidebar .menu a.btn.soft,.sidebar .menu a.btn.active,.sidebar .menu a.btn[aria-current]{background:#20b486!important;color:#102b4d!important}
+
+/* Summary cards */
+.stat{border:0!important;border-radius:20px!important;background:#e8f6f1!important;box-shadow:none!important}
+.stat:nth-child(even){background:#e6edf6!important}
+.stat strong{color:#173c69;font-weight:800}
+
+/* Customer pages */
+.tabs .tab{border-radius:999px}
+.tabs .tab.active{background:#173c69!important;border-color:#173c69!important;color:#fff!important}
+
+/* Sign-in and registration headers */
+.top .brand,.top .brand small,.top a,.top .back{color:#fff!important}
+@media(max-width:600px){
+ header.top .toolbar-row{flex-wrap:wrap;padding-top:10px;padding-bottom:10px;gap:8px}
+ header.top .nav-actions{flex-direction:row!important;flex-wrap:nowrap;width:100%}
+ header.top .nav-actions .btn{flex:1 1 0;width:auto!important;min-height:42px}
+ header.top .nav-actions .refresh-icon-btn{flex:0 0 48px}
+}

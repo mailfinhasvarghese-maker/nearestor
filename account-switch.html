@@ -23,4 +23,5 @@ document.getElementById("signOut").addEventListener("click",async()=>{try{await 
   status.textContent=items.length?"Your marketplace profiles are ready.":"No linked account types were found.";
  }catch(error){status.textContent=error.message;if(/sign in/i.test(error.message))setTimeout(()=>location.replace("/"),900);}
 })();
-</script></body></html>
+</script><link rel="stylesheet" href="/assets/portal.css?v=1">
+</body></html>
