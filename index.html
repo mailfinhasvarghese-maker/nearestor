@@ -1203,7 +1203,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 }
 </style><style>
 .auth-alternatives{display:grid;gap:10px;margin-top:16px;text-align:center}.auth-alternatives .auth-provider-btn{width:100%;justify-content:center}.auth-alternatives p{margin:0}
-</style><link rel="stylesheet" href="/assets/site-header.css?v=9"></head>
+</style><link rel="stylesheet" href="/assets/site-header.css?v=9"><script src="/assets/auth-session.js?v=1"></script></head>
 
 <body>
 
@@ -2174,7 +2174,8 @@ function configureSocialAuth(){
 async function completeSocialSignIn(provider,idToken){
  const status=$('authProviderStatus');status.textContent='Verifying your '+provider+' account…';
  try{
-  const response=await fetch('https://api.nearestor.com/api/auth/oauth/'+provider,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});
+  await window.nearestorClearBrowserSessions();
+   const response=await fetch('https://api.nearestor.com/api/auth/oauth/'+provider,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id_token:idToken})});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Sign-in failed.');
   authToken=result.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=result.account;accountLanguageActive=true;
   if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);
@@ -2622,7 +2623,7 @@ $('saveRegistrationLanguage').addEventListener('click',async function(){const bu
 
 $('authForm').addEventListener('submit',async function(e){
  e.preventDefault();const btn=$('authSubmit');btn.disabled=true;
- try{const payload={email:$('auth_email').value.trim(),password:$('auth_password').value};const registering=authMode==='register';if(registering){payload.display_name=$('auth_displayName').value.trim();}
+ try{const payload={email:$('auth_email').value.trim(),password:$('auth_password').value};const registering=authMode==='register';if(!registering)await window.nearestorClearBrowserSessions();if(registering){payload.display_name=$('auth_displayName').value.trim();}
  const r=await fetch('https://api.nearestor.com/api/auth/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');
  authToken=d.token;localStorage.setItem('nattukaar_token',authToken);currentAccount=d.account;accountLanguageActive=true;if(currentAccount.language)window.nattukaarSetLanguage(currentAccount.language);updateAuthButtons();closeAuth();
  if(currentAccount&&['admin','staff'].includes(currentAccount.role)&&location.pathname!=='/admin-dashboard.html'){location.replace('/admin-dashboard.html');return;}
