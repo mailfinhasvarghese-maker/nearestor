@@ -11,6 +11,6 @@
 const API='https://api.nearestor.com',form=document.getElementById('loginForm'),msg=document.getElementById('message'),btn=document.getElementById('submit');
 const existing=localStorage.getItem('nattukaar_token');
 async function openIfProvider(token){const r=await fetch(API+'/api/auth/me',{headers:{Authorization:'Bearer '+token}});const d=await r.json();if(!r.ok)throw Error(d.error||'Please sign in.');if(d.account?.role!=='provider'||!d.account?.provider_id)throw Error('This account does not have a provider profile yet. Use Register as a provider to create one.');location.replace('/provider/');}
-if(existing){openIfProvider(existing).catch(()=>{});}
+// Keep the sign-in form available so a user can switch provider accounts in this browser.
 form.addEventListener('submit',async e=>{e.preventDefault();btn.disabled=true;msg.textContent='Signing in…';try{await window.nearestorClearBrowserSessions();const r=await fetch(API+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:form.email.value.trim(),password:form.password.value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign in failed.');localStorage.setItem('nattukaar_token',d.token);if(d.account?.language)localStorage.setItem('nearestor-language',d.account.language);await openIfProvider(d.token);}catch(err){msg.textContent=err.message;}finally{btn.disabled=false;}});
 </script></body></html>
