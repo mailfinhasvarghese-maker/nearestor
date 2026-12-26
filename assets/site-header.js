@@ -12,7 +12,7 @@
  const LABEL={en:'EN',ml:'മലയാളം',hi:'हिन्दी'};
  const get=(store,key)=>{try{return window[store].getItem(key);}catch(e){return null;}};
  const set=(store,key,value)=>{try{window[store].setItem(key,value);}catch(e){}};
- const token=get('localStorage','nattukaar_token');
+ const token=get('localStorage','nattukaar_token')||get('localStorage','nearestor_delivery_token');
  const chosen=get('localStorage','nearestor-language-choice');
  const remember=l=>{set('localStorage','nearestor-language',l);set('sessionStorage','nattukaar-guest-language',l);};
  let language=chosen||get('sessionStorage','nattukaar-guest-language')||get('localStorage','nearestor-language')||'en';
