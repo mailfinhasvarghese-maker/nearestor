@@ -509,6 +509,26 @@ export default {
         const account = await getAccount(request,env.DB);
         return account ? respond({account}) : respond({error:"Please sign in."},401);
       }
+      if (path === "/api/account/active-profile" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json(),type=String(body.type||""),profileId=body.profile_id==null?null:Number(body.profile_id);
+        const auth=request.headers.get("Authorization")||"",token=auth.startsWith("Bearer ")?auth.slice(7).trim():"",tokenHash=await hashText(token);
+        let valid=false;
+        if(type==="customer"&&profileId===null)valid=true;
+        else if(type==="admin"&&profileId===null&&(account.role==="admin"||account.role==="staff"))valid=true;
+        else if(type==="provider"&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT provider_id FROM account_provider_profiles WHERE account_id=? AND provider_id=? UNION SELECT provider_id FROM user_accounts WHERE id=? AND provider_id=?").bind(account.id,profileId,account.id,profileId).first();valid=!!row;
+        }else if(type==="store"&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND account_id=?").bind(profileId,account.id).first();valid=!!row;
+        }else if(["delivery_person","delivery_partner","delivery_operations"].includes(type)&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT role FROM delivery_partner_users WHERE account_id=? AND partner_id=? AND status=?").bind(account.id,profileId,"active").first();
+          valid=!!row&&(type==="delivery_person"?row.role==="delivery_person":type==="delivery_partner"?["owner","manager"].includes(row.role):["owner","manager","dispatcher"].includes(row.role));
+        }
+        if(!valid)return respond({error:"That workspace is not linked to your account or you do not have permission to access it."},403);
+        await env.DB.prepare("INSERT INTO account_active_profiles (token_hash,profile_type,profile_id,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(token_hash) DO UPDATE SET profile_type=excluded.profile_type,profile_id=excluded.profile_id,updated_at=CURRENT_TIMESTAMP").bind(tokenHash,type,profileId).run();
+        return respond({ok:true,active_profile:{type,profile_id:profileId}});
+      }
       if (path === "/api/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
