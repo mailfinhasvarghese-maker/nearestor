@@ -1794,8 +1794,6 @@ export default {
           if (signedInAccount) {
             if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
             if (signedInAccount.email.toLowerCase() !== email) return respond({error:"Use the same email address as your signed-in account."},400);
-            const exists = await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(signedInAccount.id).first();
-            if (exists) return respond({error:"A store is already linked to this account."},409);
           } else {
             if (password.length < 10 || password.length > 200) return respond({error:"A password of at least 10 characters is required."},400);
             if (await env.DB.prepare("SELECT id FROM user_accounts WHERE email=?").bind(email).first()) return respond({error:"An account with this email already exists. Sign in first to register the store."},409);
@@ -1820,7 +1818,6 @@ export default {
         if (signedInAccount) {
           if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a provider profile."},403);
           if (signedInAccount.email.toLowerCase() !== accountEmail) return respond({error:"Use the same email address as your signed-in account."},400);
-          if (signedInAccount.provider_id) return respond({error:"A provider profile is already linked to this account. Open your provider dashboard to manage it."},409);
         } else {
           if (accountPassword.length < 10 || accountPassword.length > 200) return respond({error:"A password of at least 10 characters is required for a new provider account."},400);
 
@@ -1896,7 +1893,8 @@ export default {
         let accountId, token;
         if (signedInAccount) {
           accountId = signedInAccount.id;
-          await env.DB.prepare("UPDATE user_accounts SET role='provider',provider_id=? WHERE id=?").bind(providerId,accountId).run();
+          // Preserve the legacy default provider_id while recording every linked profile.
+          await env.DB.prepare("UPDATE user_accounts SET role=CASE WHEN provider_id IS NULL THEN 'provider' ELSE role END,provider_id=COALESCE(provider_id,?) WHERE id=?").bind(providerId,accountId).run();
           token = request.headers.get("Authorization").slice(7).trim();
         } else {
           const salt = randomToken();
@@ -1905,6 +1903,7 @@ export default {
           accountId = accountResult.meta.last_row_id;
           token = await issueSession(accountId, env.DB);
         }
+        await env.DB.prepare("INSERT OR IGNORE INTO account_provider_profiles (account_id,provider_id) VALUES (?,?)").bind(accountId,providerId).run();
         return respond({
           ok: true,
           message: "Provider registration submitted for review. Your existing account is now linked to a provider profile.",
