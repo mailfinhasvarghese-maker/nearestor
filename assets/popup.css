@@ -1,0 +1,9 @@
+/* Provider profile and booking popups: above the header and bottom bar, close and action buttons always in view. */
+.profile-bg,.modal-bg{z-index:10000!important;padding:12px!important}
+.profile-modal,.modal{box-sizing:border-box;max-height:calc(100vh - 24px)!important;max-height:calc(100dvh - 24px)!important;overscroll-behavior:contain;padding-top:0!important;scroll-padding:72px 0 84px}
+.profile-modal>.modal-head,.modal>.modal-head{position:sticky;top:0;z-index:3;align-items:center;background:#fff;margin:0 0 6px!important;padding:14px 0 10px}
+.modal-head .close{flex:0 0 40px;width:40px!important;height:40px!important}
+.profile-modal .profile-footer{position:sticky;bottom:-19px;z-index:3;display:flex;gap:8px;justify-content:flex-end;background:#fff;border-top:1px solid #e1e8f0;padding:12px 0;margin-bottom:-6px}
+.profile-modal .profile-footer .btn{min-height:44px}
+@media(min-width:701px){.profile-modal .profile-footer{bottom:-25px}}
+@media(max-width:700px){.profile-modal .profile-footer .btn{flex:1}}
