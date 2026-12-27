@@ -1761,7 +1761,7 @@ export default {
           const lat = body.latitude == null ? null : Number(body.latitude);
           const lng = body.longitude == null ? null : Number(body.longitude);
           const language = ["en","ml","hi"].includes(String(body.language || "")) ? String(body.language) : "en";
-          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({error:"Enter a valid account email address."},400);
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({error:"Enter a valid account email address."},400);
           if (!storeName || !contactName || !phone || !district || !address) return respond({error:"Store name, contact name, phone, district and selected address are required."},400);
           if (signedInAccount) {
             if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
