@@ -118,3 +118,5 @@ sessions and signs the user in with a new session.
   field, `customer_addresses` table and `account_email_change_tokens` table.
   These objects are present; compare all indexes and constraints with the
   migration before marking its full state reconciled.
+
+- `0011_store_business_category.sql` adds the required business category field to store profiles for unified shop/restaurant registration. It is additive and does not alter existing records.
