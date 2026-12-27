@@ -2078,12 +2078,12 @@ export default {
 
 
       if (path === "/api/admin/stores" && request.method === "GET") {
-        if(!(await isAdminKey(request,env)))return respond({error:"Unauthorized."},401);
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
         const rows=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,status,created_at FROM store_profiles ORDER BY created_at DESC LIMIT 300").all();
         return respond({stores:rows.results||[]});
       }
       if (path === "/api/admin/store-status" && request.method === "POST") {
-        if(!(await isAdminKey(request,env)))return respond({error:"Unauthorized."},401);
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
         const body=await request.json(),id=Number(body.store_id),status=String(body.status||"");
         if(!Number.isInteger(id)||id<1||!["active","suspended"].includes(status))return respond({error:"Provide a valid store_id and status (active or suspended)."},400);
         const r=await env.DB.prepare("UPDATE store_profiles SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('pending','active','suspended')").bind(status,id).run();
