@@ -513,9 +513,36 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
         const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
-        if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider/"});
+        // Provider links are additive. The legacy provider_id remains supported
+        // until all existing provider workflows have moved to explicit profiles.
+        const providerLinks=await env.DB.prepare(
+          "SELECT p.id FROM account_provider_profiles ap JOIN providers p ON p.id=ap.provider_id WHERE ap.account_id=? " +
+          "UNION SELECT p.id FROM providers p WHERE p.id=? ORDER BY id"
+        ).bind(account.id,account.provider_id||-1).all();
+        for(const provider of providerLinks.results||[]){
+          profiles.push({type:"provider",profile_id:provider.id,label:"Service Provider",url:"/provider/",provider_id:provider.id});
+        }
+        const stores=await env.DB.prepare(
+          "SELECT id,store_name FROM store_profiles WHERE account_id=? ORDER BY id"
+        ).bind(account.id).all();
+        for(const store of stores.results||[]){
+          profiles.push({type:"store",profile_id:store.id,label:store.store_name||"Shop / Restaurant",url:"/store-dashboard.html",store_id:store.id});
+        }
+        const memberships=await env.DB.prepare(
+          "SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name"
+        ).bind(account.id).all();
+        for(const membership of memberships.results||[]){
+          if(membership.role==="delivery_person"){
+            profiles.push({type:"delivery_person",profile_id:membership.partner_id,label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
+          }else if(["owner","manager"].includes(membership.role)){
+            profiles.push({type:"delivery_partner",profile_id:membership.partner_id,label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
+            profiles.push({type:"delivery_operations",profile_id:membership.partner_id,label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          }else if(membership.role==="dispatcher"){
+            profiles.push({type:"delivery_operations",profile_id:membership.partner_id,label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          }
+        }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        return respond({ecosystem:"nearestor",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/delivery/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
