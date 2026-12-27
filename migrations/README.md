@@ -4,7 +4,7 @@ Nearestor stores ordered SQL migration files in this directory. Production migra
 history requires special handling because the production database predates the
 current Wrangler migration workflow.
 
-## Verified production state (2026-12-19)
+## Verified production state (2026-12-27)
 
 Production database: `kerala-marketplace-db`.
 
@@ -67,11 +67,26 @@ reviewed, explicitly approved SQL rollout with before/after verification.
   ratings, dispatch attempts and partner dispatch settings. It was applied
   manually and verified on production on 2026-12-19.
 
-- `0007_notifications.sql` adds the `notifications` table and the triggers that
-  fill it. **Not applied to production.** Deploy the Worker first: D1 counts
-  trigger writes in `meta.changes`, so row-count checks must use `< 1`, never
-  `!== 1`. Then run this one file by hand:
-  `npx wrangler d1 execute kerala-marketplace-db --remote --file migrations/0007_notifications.sql`
+- `0007_notifications.sql` adds the `notifications` table and notification
+  triggers. The live production schema inspection on 2026-12-27 confirmed that
+  the `notifications` table exists. Trigger definitions still need to be
+  compared with this migration before marking the file fully reconciled.
+  Deploy the Worker before any missing trigger is added: D1 counts trigger
+  writes in `meta.changes`, so row-count checks must use `< 1`, never `!== 1`.
+
+
+- `0009_store_provider_marketplace.sql` was applied manually to production on
+  2026-12-27. The five tables (`store_profiles`, `store_categories`,
+  `store_products`, `store_order_intents`, `store_reviews`) were verified.
+- `0010_store_delivery_settlements.sql` was applied manually in smaller SQL
+  batches on 2026-12-27. The three settlement tables and Store Provider payment
+  fields were verified, including `settlement_status`,
+  `delivery_person_paid_at` and `delivery_person_paid_by` on
+  `delivery_settlements`. Existing production records were not intentionally
+  modified or deleted by this additive rollout.
+- The production migration ledger remains unreconciled. Do not run the generic
+  Wrangler migration runner against production. The manual application of
+  `0009` and `0010` does not authorize replaying either file.
 
 ## Backup and rollback policy
 
@@ -99,7 +114,7 @@ sessions and signs the user in with a new session.
 
 - `0008_customer_account_addresses.sql` adds the account contact phone field,
   per-account saved addresses and expiring email-change verification tokens.
-  It is additive and has **not been applied to production**. Because the
-  production migration ledger is unreconciled, do not use the generic Wrangler
-  migration runner. Apply only through the reviewed manual SQL rollout after
-  backup and explicit production authorization.
+  The live production schema inspection on 2026-12-27 confirmed the `phone`
+  field, `customer_addresses` table and `account_email_change_tokens` table.
+  These objects are present; compare all indexes and constraints with the
+  migration before marking its full state reconciled.
