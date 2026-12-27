@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated, disposable SQLite QA for Nearestor migrations 0002-0007.
+"""Automated, disposable SQLite QA for Nearestor migrations 0002-0010.
 
 Uses only Python's standard library. No live D1 database or production secrets
 are accessed. The test database exists only in memory and is discarded at exit.
@@ -27,6 +27,9 @@ class SchemaFoundationTests(unittest.TestCase):
             "0005_password_reset_tokens.sql",
             "0006_automatic_delivery_dispatch.sql",
             "0007_notifications.sql",
+            "0008_customer_account_addresses.sql",
+            "0009_store_provider_marketplace.sql",
+            "0010_store_delivery_settlements.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -55,7 +58,12 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_delivery_presence_available", "idx_delivery_ratings_person",
             "idx_delivery_dispatch_pending", "idx_notifications_account",
             "idx_provider_driver_onboarding_status",
-            "idx_password_reset_tokens_account",
+            "idx_password_reset_tokens_account", "idx_store_profiles_status",
+            "idx_store_categories_store", "idx_store_products_store",
+            "idx_store_order_intents_store", "idx_store_order_intents_customer",
+            "idx_store_reviews_store", "idx_delivery_settlements_store",
+            "idx_delivery_settlements_partner", "idx_delivery_settlements_person",
+            "idx_delivery_settlement_events",
         }
         rows = self.db.execute(
             "SELECT name, type FROM sqlite_master WHERE type IN ('table','index')"
@@ -440,6 +448,35 @@ class SchemaFoundationTests(unittest.TestCase):
             ).fetchone()[0],
             1,
         )
+
+    def test_store_provider_and_settlement_schema_is_complete(self):
+        db = self.db
+        columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(store_profiles)")
+        }
+        self.assertTrue({
+            "upi_id", "upi_qr_image_key", "upi_enabled", "upi_verified",
+            "cod_enabled", "cod_collection_mode",
+        } <= columns)
+        order_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(store_order_intents)")
+        }
+        self.assertTrue({
+            "agreed_product_total_inr", "product_payment_method",
+            "product_payment_status", "product_payment_utr",
+            "product_payment_confirmed_by", "delivery_charge_payer",
+            "delivery_fee_inr", "delivery_request_id",
+        } <= order_columns)
+        settlement_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(delivery_settlements)")
+        }
+        self.assertTrue({
+            "delivery_request_id", "store_order_id", "store_id", "partner_id",
+            "product_total_inr", "delivery_fee_inr", "delivery_person_payout_inr",
+            "delivery_partner_due_inr", "nearestor_commission_inr",
+            "settlement_status", "delivery_person_paid_at",
+        } <= settlement_columns)
+        self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_worker_has_no_request_time_schema_bootstrap(self):
         worker = (ROOT / "worker.js").read_text(encoding="utf-8")
