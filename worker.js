@@ -119,6 +119,7 @@ async function autoAssignDelivery(env,partnerId,requestId,actorId){
       env.DB.prepare("INSERT INTO delivery_dispatch_attempts (request_id,partner_id,delivery_person_account_id,status,offered_at) VALUES (?,?,?,'offered',CURRENT_TIMESTAMP)").bind(requestId,partnerId,person.account_id),
       env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'auto_assigned',?)").bind(requestId,partnerId,actorId,JSON.stringify({delivery_person_account_id:person.account_id,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0,score:Number(person.score.toFixed(4))}))
     ]);
+    await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=? AND partner_id=?").bind(person.account_id,requestId,partnerId).run();
     return {assigned:true,account_id:person.account_id,name:person.display_name,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0};
   }
   return {assigned:false,reason:"no_available_people"};
@@ -1387,6 +1388,7 @@ export default {
         await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='expired',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND status='offered'").bind(requestId).run();
         await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) VALUES (?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET delivery_person_account_id=excluded.delivery_person_account_id,assigned_by_account_id=excluded.assigned_by_account_id,assigned_at=CURRENT_TIMESTAMP").bind(requestId,partnerId,personId,access.account.id).run();
         await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assigned',?)").bind(requestId,partnerId,access.account.id,String(personId)).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=? AND partner_id=?").bind(personId,requestId,partnerId).run();
         return respond({ok:true,message:"Delivery person assigned."});
       }
 
@@ -2208,7 +2210,7 @@ export default {
       if (path === "/api/store/orders" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
-        const rows=await env.DB.prepare("SELECT id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,status,created_at FROM store_order_intents WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
+        const rows=await env.DB.prepare("SELECT id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,agreed_product_total_inr,product_payment_method,product_payment_status,product_payment_utr,delivery_charge_payer,delivery_fee_inr,status,created_at FROM store_order_intents WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
         return respond({orders:rows.results||[]});
       }
       if (path === "/api/store/order-status" && request.method === "POST") {
@@ -2216,8 +2218,16 @@ export default {
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
         const body=await request.json(),id=Number(body.id),status=String(body.status||"");
         if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled"].includes(status))return respond({error:"Choose a valid order status."},400);
-        const r=await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
-        if(!r.meta.changes)return respond({error:"Order request not found."},404);return respond({ok:true});
+        const total=body.product_total_inr==null?null:Number(body.product_total_inr);
+        if(status==="confirmed"&&(total===null||!Number.isFinite(total)||total<0))return respond({error:"Enter the final product amount confirmed by the shop."},400);
+        if(status==="ready_for_pickup"){
+          const current=await env.DB.prepare("SELECT product_payment_method,product_payment_status,agreed_product_total_inr FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
+          if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
+        }
+        const r=status==="confirmed"
+          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_product_total_inr=?,product_payment_status=CASE WHEN product_payment_method IS NULL THEN 'awaiting_payment' ELSE product_payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,total,id,store.id).run()
+          :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);return respond({ok:true});
       }
       if (path === "/api/store/reviews" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
