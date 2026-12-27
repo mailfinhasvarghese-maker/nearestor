@@ -2264,7 +2264,7 @@ function openModal(type, p = null) {
     } else if (x[1] === 'location' && type === 'provider') {
       html += '<div class="full" style="margin-top:2px"><button type="button" class="btn light" id="providerUseGps">Use this device\'s GPS location</button> <span class="map-note" id="providerGpsStatus">Optional, helps customers find nearby services.</span><input id="f_latitude" type="hidden"><input id="f_longitude" type="hidden"></div>';
     } else if (x[1] === 'location' && (type === 'booking' || type === 'instant')) {
-      html += '<div style="position:relative"><input id="f_location" type="text" placeholder="Start typing a Kerala town or locality" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="bookingLocationSuggestions" required><div id="bookingLocationSuggestions" role="listbox" style="display:none;position:absolute;z-index:1000;left:0;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #183d2a18;max-height:220px;overflow:auto"></div><small class="map-note">Choose a suggested place so the service location is clear.</small></div><input id="f_latitude" type="hidden"><input id="f_longitude" type="hidden">';
+      html += '<div id="savedAddressWrap" style="margin-bottom:8px"><select id="savedAddressSelect"><option value="">Use a saved address (optional)</option></select><small class="map-note">Manage saved addresses in Account. You can also enter another location below.</small></div><div style="position:relative"><input id="f_location" type="text" placeholder="Start typing a Kerala town or locality" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="bookingLocationSuggestions" required><div id="bookingLocationSuggestions" role="listbox" style="display:none;position:absolute;z-index:1000;left:0;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #183d2a18;max-height:220px;overflow:auto"></div><small class="map-note">Choose a suggested place so the service location is clear.</small></div><input id="f_latitude" type="hidden"><input id="f_longitude" type="hidden">';
     } else if (x[1] === 'details') {
       html += '<textarea id="' + id + '" rows="3" placeholder="' +
         x[3] + '"></textarea>';
@@ -2307,6 +2307,26 @@ function openModal(type, p = null) {
     $('modalSubtitle').textContent = 'Add a provider profile to your existing Nearestor account. Your customer login and bookings will remain unchanged.';
   }
 
+  if(type==='booking' || type==='instant'){
+    const choice=$('savedAddressSelect');
+    if(choice){
+      fetch('https://api.nearestor.com/api/account/addresses',{headers:authHeaders()}).then(r=>r.json()).then(d=>{
+        (d.addresses||[]).forEach(a=>{const option=document.createElement('option');option.value=String(a.id);option.textContent=(a.label||'Address')+' · '+[a.address_line,a.locality].filter(Boolean).join(', ');option.dataset.address=JSON.stringify(a);choice.appendChild(option);});
+        if((d.addresses||[]).length&&d.addresses.some(a=>a.is_default))choice.value=String(d.addresses.find(a=>a.is_default).id);
+        choice.dispatchEvent(new Event('change'));
+      }).catch(()=>{});
+      choice.addEventListener('change',()=>{
+        if(!choice.value)return;
+        const a=JSON.parse(choice.selectedOptions[0].dataset.address||'{}');
+        $('f_location').value=[a.address_line,a.building,a.floor&&('Floor '+a.floor),a.unit&&('Unit '+a.unit),a.locality,a.landmark&&('Near '+a.landmark)].filter(Boolean).join(', ');
+        $('f_location').dataset.placeSelected='true';
+        if($('f_latitude'))$('f_latitude').value=a.latitude??'';
+        if($('f_longitude'))$('f_longitude').value=a.longitude??'';
+        if($('f_phone')&&a.phone)$('f_phone').value=a.phone;
+        if($('f_name')&&a.recipient_name)$('f_name').value=a.recipient_name;
+      });
+    }
+  }
   if(type==='booking' || type==='instant') attachPlaceAutocomplete('f_location','bookingLocationSuggestions',(place)=>{
     const a=place.address||{}, name=a.city||a.town||a.village||a.municipality||a.suburb||a.neighbourhood||a.hamlet||place.name||place.display_name.split(',')[0];
     $('f_location').value=place.display_name.split(',').slice(0,3).join(', ');
