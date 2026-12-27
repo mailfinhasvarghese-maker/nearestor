@@ -202,6 +202,7 @@ async function unlockDeliveryForAccount(){
    }
    if(list.length){$("pickupSavedAddress").dispatchEvent(new Event("change"));$("dropoffSavedAddress").value="";}
   }catch(e){console.warn("Could not load saved addresses",e);}
+  try{const accountProfile=await api("/api/account/profile");data.account.phone=accountProfile.profile?.phone||"";}catch(e){}
   const senderSaved=localStorage.getItem("nearestor-delivery-sender");
   const senderDetails=senderSaved?(()=>{try{return JSON.parse(senderSaved)}catch(e){return null}})():null;
   $("senderName").value=senderDetails?.name||data.account.display_name||"";
