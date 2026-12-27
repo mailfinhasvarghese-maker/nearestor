@@ -2309,6 +2309,11 @@ export default {
         if(!order)return respond({error:"Store order not found."},404);
         if(order.customer_account_id===account.id){
           if(order.status!=="confirmed"&&order.status!=="ready_for_pickup")return respond({error:"Wait for the shop to confirm the product request and final amount."},409);
+          if(action==="start_upi"){
+            if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='awaiting_payment',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(id,account.id).run();
+            return respond({ok:true,message:"Scan the shop's verified UPI QR, pay directly to the shop and submit the UTR."});
+          }
           if(action==="submit_upi"){
             const utr=String(body.utr||"").trim().slice(0,80);
             if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
