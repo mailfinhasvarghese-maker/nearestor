@@ -190,3 +190,7 @@ header.nav .nz-desk{display:none}
 @media(min-width:901px) and (max-width:1000px){
  header.nav>.nav-inner,header.nav.is-scrolled>.nav-inner{grid-template-columns:max-content minmax(70px,1fr) max-content max-content!important;width:calc(100% - 20px)!important}
 }
+
+/* Search box: one clean ring around the whole box instead of a square around the text field. */
+header.nav .header-search input:focus,header.nav .header-search input:focus-visible{outline:0!important;border:0!important;box-shadow:none!important}
+header.nav .header-search:focus-within{box-shadow:0 0 0 3px rgba(32,180,134,.55)!important}

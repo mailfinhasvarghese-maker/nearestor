@@ -1203,7 +1203,7 @@ h1 em,.notice-right,.sample,.profile-detail a{color:#20B486}
 }
 </style><style>
 .auth-alternatives{display:grid;gap:10px;margin-top:16px;text-align:center}.auth-alternatives .auth-provider-btn{width:100%;justify-content:center}.auth-alternatives p{margin:0}
-</style><link rel="stylesheet" href="/assets/site-header.css?v=12"><script src="/assets/auth-session.js?v=1"></script><style id="nearestor-mobile-header-final">
+</style><link rel="stylesheet" href="/assets/site-header.css?v=13"><script src="/assets/auth-session.js?v=1"></script><style id="nearestor-mobile-header-final">
 /* Single final header layout; existing control IDs and handlers remain unchanged. */
 .nav-inner{min-height:78px;height:auto;gap:16px}
 .nav-inner>.brand{display:flex;flex:0 0 190px;width:190px;height:68px;align-items:center;justify-content:flex-start;overflow:hidden}
@@ -1271,6 +1271,7 @@ body:not(.category-results-page) #providers{display:none!important}
 @media(prefers-reduced-motion:reduce){.nav .header-search{animation:none}}
 </style>
 <link rel="stylesheet" href="/assets/home.css?v=2">
+<script src="/assets/search.js?v=1"></script>
 <link rel="stylesheet" href="/assets/popup.css?v=1">
 </head>
 
@@ -1939,17 +1940,10 @@ function applySmartNearbySearch(raw){
    const found=data.find(p=>[p.town,p.location].some(v=>String(v||"").toLowerCase()===candidate||String(v||"").toLowerCase().includes(candidate)));
    if(found){place=String(found.town||found.location||"");cleaned=cleaned.slice(0,placeMatch.index).trim();}
  }
- const intents=[
-  {pattern:/\b(taxi|cab|cabs|taxi service|airport transfer|car with driver)\b/,category:"Taxi"},
-  {pattern:/\b(rentals?|rental service|equipment hire|tool hire)\b/,category:"Rentals"},
-  {pattern:/\b(worker|workers|labou?r|helper|helpers|manpower|daily wage)\b/,category:"Workers"},
-  {pattern:/\b(plumb(er|ing)|electrician|electrical repair|carpenter|carpentry|clean(er|ing)|ac repair|air conditioner repair|appliance repair|home service)\b/,category:"Home services"}
- ];
- const intent=intents.find(x=>x.pattern.test(cleaned));
- $("catFilter").value=intent?intent.category:"all";
+ $("catFilter").value="all";
  $("locFilter").value=place||"all";
  homePlaceSelected=!!place;
- $("keyword").value=intent?(intent.category==="Home services"?cleaned:""):cleaned;
+ $("keyword").value=cleaned;
  localSearchActive=nearby;
  if(place)showLocationGreeting(place);
  if(nearby){
@@ -1973,7 +1967,7 @@ function render() {
     (!requestedSubcategory || p.subcategorySlug === requestedSubcategory || p.sourceCategorySlug === requestedSubcategory) &&
     (c === 'all' || p.categorySlug === c) &&
     (l === 'all' || p.location.toLowerCase().includes(l.toLowerCase()) || (p.town||'').toLowerCase().includes(l.toLowerCase())) &&
-    (!k || [p.name, p.category, p.service, p.location, p.town, p.desc, p.tags].join(' ').toLowerCase().includes(k)) &&
+    (!k || window.nzSearchMatches(p, k, serviceCategories)) &&
     (!localSearchActive || (Number.isFinite(p.distanceKm) && p.distanceKm <= LOCAL_SEARCH_RADIUS_KM))
   ).sort((a,b)=>customerLocation?(Number.isFinite(a.distanceKm)?a.distanceKm:Infinity)-(Number.isFinite(b.distanceKm)?b.distanceKm:Infinity):0);
 
@@ -2634,15 +2628,15 @@ function startVoiceSearch(){
 }
 // Voice button uses its direct inline click handler for reliable mobile activation.
 
-function runHeaderSearch(value){const q=String(value||'').trim();if(q)applySmartNearbySearch(q);closeHeaderSearchSuggestions();}
-function chooseHeaderSuggestion(item){headerSearchInput.value=item.value;if(item.kind==='location'){$('locFilter').value=item.value;$('keyword').value='';showLocationGreeting(item.value);}else if(item.kind==='category'){$('catFilter').value=item.value;$('keyword').value='';}else{$('keyword').value=item.value;}closeHeaderSearchSuggestions();render();renderMap();document.querySelector('#providers')?.scrollIntoView({behavior:'smooth',block:'start'});}
+function runHeaderSearch(value){const q=String(value||'').trim();if(q){location.href='/category.html?query='+encodeURIComponent(q);return;}closeHeaderSearchSuggestions();}
+function chooseHeaderSuggestion(item){headerSearchInput.value=item.value;if(item.kind!=='location'){runHeaderSearch(item.value);return;}if(item.kind==='location'){$('locFilter').value=item.value;$('keyword').value='';showLocationGreeting(item.value);}else if(item.kind==='category'){$('catFilter').value=item.value;$('keyword').value='';}else{$('keyword').value=item.value;}closeHeaderSearchSuggestions();render();renderMap();document.querySelector('#providers')?.scrollIntoView({behavior:'smooth',block:'start'});}
 if(headerSearchForm&&headerSearchInput){
  headerSearchForm.addEventListener('submit',function(e){e.preventDefault();runHeaderSearch(headerSearchInput.value);});
  headerSearchInput.addEventListener('input',function(){
   const q=headerSearchInput.value.trim().toLowerCase();
   if(q.length<2){closeHeaderSearchSuggestions();return;}
   const choices=[],seen=new Set();
-  const add=(kind,value,detail)=>{value=String(value||'').trim();const key=kind+'|'+value.toLowerCase();if(value.toLowerCase().includes(q)&&!seen.has(key)){seen.add(key);choices.push({kind,value,detail});}};
+  const add=(kind,value,detail)=>{value=String(value||'').trim();const key=(kind==='location'?'location|':'')+value.toLowerCase();if(value.toLowerCase().includes(q)&&!seen.has(key)){seen.add(key);choices.push({kind,value,detail});}};
   serviceCategories.forEach(c=>add('category',c.name,'Service category'));
   data.forEach(p=>{add('service',p.service,'Service');add('provider',p.name,'Provider');add('category',p.category,'Service category');add('location',p.town,'Provider location');add('location',p.location,'Provider district / location');});
   const matches=choices.slice(0,10);
@@ -2782,7 +2776,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('.search-location-fie
 let serviceSuggestTimer=null;
 function closeServiceSuggestions(){const box=$('serviceSuggestions');if(box){box.style.display='none';box.innerHTML='';}$('keyword').setAttribute('aria-expanded','false');}
 function chooseServiceSuggestion(item){
- if(item.kind==='category'){$('catFilter').value=item.value;$('keyword').value='';}
+ if(item.kind==='category'&&[...$('catFilter').options].some(o=>o.value===item.value)){$('catFilter').value=item.value;$('keyword').value='';}
  else{$('keyword').value=item.value;}
  closeServiceSuggestions();render();renderMap();
 }
