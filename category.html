@@ -2310,6 +2310,11 @@ function openModal(type, p = null) {
   if(type==='booking' || type==='instant'){
     const choice=$('savedAddressSelect');
     if(choice){
+      fetch('https://api.nearestor.com/api/account/profile',{headers:authHeaders()}).then(r=>r.json()).then(d=>{
+        const profile=d.profile||{};
+        if($('f_name')&&!$('f_name').value)$('f_name').value=profile.display_name||'';
+        if($('f_phone')&&!$('f_phone').value)$('f_phone').value=profile.phone||'';
+      }).catch(()=>{});
       fetch('https://api.nearestor.com/api/account/addresses',{headers:authHeaders()}).then(r=>r.json()).then(d=>{
         (d.addresses||[]).forEach(a=>{const option=document.createElement('option');option.value=String(a.id);option.textContent=(a.label||'Address')+' · '+[a.address_line,a.locality].filter(Boolean).join(', ');option.dataset.address=JSON.stringify(a);choice.appendChild(option);});
         if((d.addresses||[]).length&&d.addresses.some(a=>a.is_default))choice.value=String(d.addresses.find(a=>a.is_default).id);
