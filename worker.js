@@ -2412,7 +2412,7 @@ export default {
         if(!isAdmin&&!membership)return respond({error:"Delivery settlement access required."},403);
         const where=isAdmin?"1=1":person?"s.delivery_person_account_id=?":"s.partner_id=?";
         const bind=isAdmin?[]:[person?account.id:membership.partner_id];
-        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name FROM delivery_settlements s JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id WHERE "+where+" ORDER BY s.created_at DESC LIMIT 200").bind(...bind).all();
+        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name,r.status AS delivery_status FROM delivery_settlements s JOIN delivery_requests r ON r.id=s.delivery_request_id JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id WHERE "+where+" ORDER BY s.created_at DESC LIMIT 200").bind(...bind).all();
         return respond({settlements:rows.results||[]});
       }
       if (path === "/api/delivery/settlements/collect-cod" && request.method === "POST") {
