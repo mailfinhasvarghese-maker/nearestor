@@ -604,7 +604,7 @@ export default {
         if(!account)return respond({error:"Please sign in."},401);
         if(!env.RESEND_API_KEY||!env.RESEND_FROM_EMAIL)return respond({error:"Email verification is not configured. Contact Nearestor support."},503);
         const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
-        if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return respond({error:"Enter a valid email address."},400);
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return respond({error:"Enter a valid email address."},400);
         if(email===account.email.toLowerCase())return respond({ok:true,message:"This is already your account email."});
         if(await env.DB.prepare("SELECT id FROM user_accounts WHERE email=? AND id<>?").bind(email,account.id).first())return respond({error:"That email is already linked to another account."},409);
         const raw=randomToken(), tokenHash=await hashText(raw);
