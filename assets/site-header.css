@@ -167,3 +167,10 @@ header.nav .links .guest-language-control>button,header.nav #nzBell{background:#
 header.nav .links .auth-open-btn{background:#fff!important;border-color:#fff!important;color:#173c69!important}
 header.nav .nav-inner>#searchLocallyBtn{background:#20b486!important;border-color:#20b486!important;color:#102b4d!important;font-weight:800!important}
 header.nav :focus-visible{outline:3px solid #20b486!important;outline-offset:2px}
+
+/* Desktop: name the location button next to its icon. */
+@media(min-width:901px){
+ header.nav>.nav-inner,header.nav.is-scrolled>.nav-inner{grid-template-columns:max-content minmax(120px,1fr) max-content max-content!important}
+ header.nav .nav-inner>#searchLocallyBtn{width:auto!important;min-width:0!important;flex:0 0 auto!important;gap:6px!important;padding:0 12px!important;font-size:12px!important;white-space:nowrap!important}
+ header.nav .nav-inner>#searchLocallyBtn span{display:inline!important;font-size:12px!important}
+}
