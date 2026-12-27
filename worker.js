@@ -1285,9 +1285,34 @@ export default {
         let quote;try{quote=await calculateDeliveryQuotes(env,body);}catch(error){return respond({error:String(error.message||"Could not validate the delivery quote.")},400);}
         const offer=quote.offers.find(x=>x.partner_id===partnerId);
         if(!offer)return respond({error:"That delivery partner is no longer available for these locations or parcel details. Please refresh the quotes."},409);
+        let storeOrder=null,storePayout=null,chargePayer=null;
+        const storeOrderId=body.store_order_id==null?0:Number(body.store_order_id);
+        if(storeOrderId){
+          if(!Number.isInteger(storeOrderId)||storeOrderId<1)return respond({error:"Choose a valid store order."},400);
+          storeOrder=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND o.customer_account_id=? AND s.status='active'").bind(storeOrderId,account.id).first();
+          if(!storeOrder||storeOrder.status!=="ready_for_pickup")return respond({error:"The shop must confirm the order and mark it ready for pickup before delivery can be booked."},409);
+          const paid=storeOrder.product_payment_method==="upi"&&storeOrder.product_payment_status==="payment_confirmed";
+          const cod=storeOrder.product_payment_method==="cod"&&storeOrder.product_payment_status==="cod_selected";
+          if(!paid&&!cod)return respond({error:"The shop must confirm UPI receipt, or the customer must select the shop's COD option, before delivery booking."},409);
+          if(!Number.isFinite(Number(storeOrder.agreed_product_total_inr))||Number(storeOrder.agreed_product_total_inr)<0)return respond({error:"The shop has not set the final product amount."},409);
+          chargePayer=String(body.delivery_charge_payer||"");
+          if(!["shop","customer"].includes(chargePayer))return respond({error:"Choose whether the shop or customer pays the delivery charge."},400);
+          storePayout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(partnerId).first();
+          if(!storePayout)return respond({error:"This delivery partner has not configured its store-delivery team payout rate yet."},409);
+          if(Number(storePayout.payout_inr)>offer.price_inr)return respond({error:"The partner's delivery-person payout rate exceeds this delivery quote. The partner must adjust its rate."},409);
+        }
         const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(account.id,partnerId,fields.pickup_address,Number(body.pickup_lat),Number(body.pickup_lng),quote.pickup_panchayat_id,fields.dropoff_address,Number(body.dropoff_lat),Number(body.dropoff_lng),quote.dropoff_panchayat_id,fields.sender_name,fields.sender_phone,fields.recipient_name,fields.recipient_phone,quote.category,quote.weight_kg,quote.fragile?1:0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr).run();
         const requestId=result.meta.last_row_id;
+        if(storeOrder){
+          const personPayout=Number(storePayout.payout_inr),partnerDue=Math.max(0,Number(offer.price_inr)-personPayout);
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO delivery_settlements (delivery_request_id,store_order_id,store_id,partner_id,product_total_inr,product_payment_method,product_payment_status,product_payment_utr,product_payment_confirmed_by,product_payment_confirmed_at,delivery_fee_inr,delivery_charge_payer,delivery_person_payout_inr,delivery_partner_due_inr,cod_collection_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(requestId,storeOrder.id,storeOrder.store_id,partnerId,Number(storeOrder.agreed_product_total_inr),storeOrder.product_payment_method,storeOrder.product_payment_status,storeOrder.product_payment_utr||null,storeOrder.product_payment_confirmed_by||null,storeOrder.product_payment_confirmed_at||null,offer.price_inr,chargePayer,personPayout,partnerDue,storeOrder.cod_collection_mode),
+            env.DB.prepare("UPDATE store_order_intents SET delivery_request_id=?,delivery_charge_payer=?,delivery_fee_inr=?,status='delivery_booked',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(requestId,chargePayer,offer.price_inr,storeOrder.id,account.id)
+          ]);
+          const settlement=await env.DB.prepare("SELECT id FROM delivery_settlements WHERE delivery_request_id=?").bind(requestId).first();
+          if(settlement)await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'settlement_created', ?, ?)").bind(settlement.id,account.id,offer.price_inr,"Store delivery booking created; product and delivery amounts recorded separately.").run();
+        }
         const dispatchSetting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(partnerId).first();
         const automaticMode=!dispatchSetting||Number(dispatchSetting.enabled)===1;
         let status="requested",dispatch=null;
