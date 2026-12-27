@@ -2138,7 +2138,17 @@ export default {
         if(!r.meta.changes)return respond({error:"Product not found."},404);return respond({ok:true});
       }
       if (path === "/api/stores" && request.method === "GET") {
-        const q=String(url.searchParams.get("q")||"").trim().slice(0,100),term="%"+q.replace(/[!%_]/g,"!      return respond({
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,100),term="%"+q.replace(/[!%_]/g,"!
+      if (path === "/api/store/order-intents" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to request a product from this store."},401);
+        const body=await request.json(),storeId=Number(body.store_id),summary=String(body.product_summary||"").trim().slice(0,1000),quantity=Number(body.quantity||1),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60),total=body.product_total_inr==null?null:Number(body.product_total_inr);
+        if(!Number.isInteger(storeId)||storeId<1||!summary||!Number.isInteger(quantity)||quantity<1||quantity>100||!name||!phone||(total!==null&&(!Number.isFinite(total)||total<0)))return respond({error:"Enter product details, quantity and customer contact details."},400);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND status='active'").bind(storeId).first();if(!store)return respond({error:"Store is not available."},404);
+        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr) VALUES (?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,quantity,total).run();
+        return respond({ok:true,order_id:r.meta.last_row_id,message:"Product request recorded. Contact the shop to confirm availability and product details. Product payment is handled directly with the shop; Nearestor collects delivery fees only."},201);
+      }
+
+      return respond({
         error: "API endpoint not found."")+"%";
         const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
         return respond({stores:rows.results||[]});
