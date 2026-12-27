@@ -16,3 +16,13 @@
 /admin/roles/ /admin-roles.html 200
 /admin/staff /admin-dashboard.html 200
 /admin/staff/ /admin-dashboard.html 200
+/store /stores.html 200
+/store/ /stores.html 200
+/stores /stores.html 200
+/stores/ /stores.html 200
+/store/register /store-register.html 200
+/store/register/ /store-register.html 200
+/store/login /store-login.html 200
+/store/login/ /store-login.html 200
+/store/dashboard /store-dashboard.html 200
+/store/dashboard/ /store-dashboard.html 200
