@@ -11,7 +11,8 @@ button.primary,.btn-primary,.nav a.active,.tab.active{background:#173C69!importa
 a,.link,.accent{color:#20B486}
 
 </style>
-<link rel="stylesheet" href="/assets/site-header.css?v=12"></head><body><script src="/assets/site-header.js?v=8"></script>
+<link rel="stylesheet" href="/assets/site-header.css?v=12"><link rel="stylesheet" href="/assets/ops.css?v=1">
+</head><body><script src="/assets/site-header.js?v=8"></script>
 <header><div class="wrap top"><div><div class="brand">Nearestor Super Admin</div><div class="muted" id="who">Provider and category management</div></div><div class="actions" style="margin:0"><button id="home">Public site</button><button id="signout">Sign out</button></div></div></header>
 <main class="wrap main"><div id="message" class="banner hidden"></div><section id="denied" class="panel hidden"><h2>Super admin access required</h2><p class="muted">Sign in with the main super-admin account to manage every provider and service category.</p><button class="primary" id="goAdmin">Open admin dashboard</button></section>
 <div id="app" class="hidden"><div class="tabs"><button class="tab active" data-tab="categories">Service categories</button><button class="tab" data-tab="providers">All providers</button></div>
@@ -92,5 +93,5 @@ $('providerForm').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntri
 $('providerSearch').addEventListener('input',renderProviders);$('resetCategory').onclick=()=>reset('categoryForm');$('resetProvider').onclick=()=>reset('providerForm');
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('categories').classList.toggle('hidden',b.dataset.tab!=='categories');$('providers').classList.toggle('hidden',b.dataset.tab!=='providers');});
 $('home').onclick=()=>location.href='/';$('goAdmin').onclick=()=>location.href='/admin-dashboard.html';$('signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';};init();
-</script><script src="/nattukaar-i18n.js"></script><link rel="stylesheet" href="/assets/ops.css?v=1">
+</script><script src="/nattukaar-i18n.js"></script>
 </body></html>

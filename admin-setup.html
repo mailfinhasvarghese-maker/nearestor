@@ -15,7 +15,8 @@ button[type=submit],.primary,.btn-primary{background:#173C69!important;color:#ff
 a{color:#20B486}
 
 </style>
-<link rel="stylesheet" href="/assets/site-header.css?v=12"><style>body.nz-shell>main{margin:32px auto!important;min-height:0;box-sizing:border-box;width:min(440px,calc(100% - 32px))}</style></head>
+<link rel="stylesheet" href="/assets/site-header.css?v=12"><style>body.nz-shell>main{margin:32px auto!important;min-height:0;box-sizing:border-box;width:min(440px,calc(100% - 32px))}</style><link rel="stylesheet" href="/assets/ops.css?v=1">
+</head>
 <body><script src="/assets/site-header.js?v=8"></script><main class="card">
 <h1>Set up the first admin</h1>
 <p>Create the Nearestor main administrator account. This setup works only once.</p>
@@ -43,5 +44,5 @@ form.addEventListener("submit",async event=>{
  }catch(error){status.textContent=error.message||"Could not reach the server. Check that the latest Worker deployment is complete.";status.style.color="#b42318";}
  finally{button.disabled=false;}
 });
-</script><script src="/nattukaar-i18n.js"></script><link rel="stylesheet" href="/assets/ops.css?v=1">
+</script><script src="/nattukaar-i18n.js"></script>
 </body></html>
