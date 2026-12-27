@@ -2104,7 +2104,7 @@ export default {
       }
       if (path === "/api/store/me" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
-        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"No store is linked to this account."},404);
         return respond({store});
       }
@@ -2207,6 +2207,88 @@ export default {
         if(!Number.isInteger(id)||id<1||!reply)return respond({error:"Enter a review reply."},400);
         const r=await env.DB.prepare("UPDATE store_reviews SET store_reply=? WHERE id=? AND store_id=?").bind(reply,id,store.id).run();
         if(!r.meta.changes)return respond({error:"Review not found."},404);return respond({ok:true});
+      }
+
+
+      // Store payment settings: UPI details are shown to customers; activation remains admin-verifiable.
+      if (path === "/api/store/payment-settings" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const body=await request.json(),upiId=String(body.upi_id||"").trim().slice(0,120),upiEnabled=body.upi_enabled===true,codEnabled=body.cod_enabled!==false,mode=String(body.cod_collection_mode||"delivery_person");
+        if(upiEnabled&&!/^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,60}$/.test(upiId))return respond({error:"Enter a valid UPI ID before enabling UPI payments."},400);
+        if(!["delivery_person","shop_direct"].includes(mode))return respond({error:"Choose a valid COD collection arrangement."},400);
+        await env.DB.prepare("UPDATE store_profiles SET upi_id=?,upi_enabled=?,cod_enabled=?,cod_collection_mode=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(upiId,upiEnabled?1:0,codEnabled?1:0,mode,store.id).run();
+        return respond({ok:true,message:"Store payment settings saved. UPI activation is subject to admin verification."});
+      }
+      // Customer submits UPI reference or selects COD. The shop alone confirms UPI receipt.
+      if (path === "/api/store/order-payment" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.order_id),action=String(body.action||"");
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid store order."},400);
+        const order=await env.DB.prepare("SELECT o.id,o.customer_account_id,o.store_id,o.status,o.agreed_product_total_inr,s.upi_enabled,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=?").bind(id).first();
+        if(!order)return respond({error:"Store order not found."},404);
+        if(order.customer_account_id===account.id){
+          if(order.status!=="confirmed"&&order.status!=="ready_for_pickup")return respond({error:"Wait for the shop to confirm the product request and final amount."},409);
+          if(action==="submit_upi"){
+            const utr=String(body.utr||"").trim().slice(0,80);
+            if(!Number(order.upi_enabled))return respond({error:"This shop has not enabled verified UPI payments."},409);
+            if(!utr||utr.length<6)return respond({error:"Enter the UPI transaction reference/UTR."},400);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='payment_submitted',product_payment_utr=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(utr,id,account.id).run();
+            return respond({ok:true,message:"UPI reference submitted. The shop must verify receipt before delivery can proceed."});
+          }
+          if(action==="choose_cod"){
+            if(!Number(order.cod_enabled))return respond({error:"This shop does not accept Cash on Delivery."},409);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(id,account.id).run();
+            return respond({ok:true,cod_collection_mode:order.cod_collection_mode,message:"Cash on Delivery selected. Delivery can be booked after the shop confirms the order."});
+          }
+          return respond({error:"Unsupported customer payment action."},400);
+        }
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND id=? AND status='active'").bind(account.id,order.store_id).first();
+        if(!store)return respond({error:"Only the approved shop can confirm this payment."},403);
+        if(action==="confirm_upi"){
+          const r=await env.DB.prepare("UPDATE store_order_intents SET product_payment_status='payment_confirmed',product_payment_confirmed_by=?,product_payment_confirmed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND product_payment_method='upi' AND product_payment_status='payment_submitted'").bind(account.id,id,store.id).run();
+          if(!r.meta.changes)return respond({error:"No submitted UPI payment is awaiting confirmation."},409);
+          return respond({ok:true,message:"UPI payment marked as received by the shop."});
+        }
+        return respond({error:"Unsupported shop payment action."},400);
+      }
+      // Delivery partner controls its own per-order delivery-person payout.
+      if (path === "/api/delivery/store-payout-rate" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a delivery partner owner or manager can set team payout rates."},403);
+        const body=await request.json(),amount=Number(body.payout_inr);
+        if(!Number.isFinite(amount)||amount<0||amount>100000)return respond({error:"Enter a valid non-negative payout amount."},400);
+        await env.DB.prepare("INSERT INTO delivery_partner_store_payout_rates (partner_id,payout_inr,active,updated_by_account_id,updated_at) VALUES (?,?,1,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET payout_inr=excluded.payout_inr,active=1,updated_by_account_id=excluded.updated_by_account_id,updated_at=CURRENT_TIMESTAMP").bind(access.membership.partner_id,amount,access.account.id).run();
+        return respond({ok:true,payout_inr:amount,message:"Store-delivery team payout rate saved. New settlements will use this rate."});
+      }
+      // Partner, delivery-person and super-admin settlement views share the same immutable ledger.
+      if (path === "/api/delivery/settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const isAdmin=account.role==="admin"||await isAdminKey(request,env);
+        const membership=await env.DB.prepare("SELECT partner_id,role FROM delivery_partner_users WHERE account_id=? AND status='active' LIMIT 1").bind(account.id).first();
+        const person=membership?.role==="delivery_person";
+        if(!isAdmin&&!membership)return respond({error:"Delivery settlement access required."},403);
+        const where=isAdmin?"1=1":person?"s.delivery_person_account_id=?":"s.partner_id=?";
+        const bind=isAdmin?[]:[person?account.id:membership.partner_id];
+        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name FROM delivery_settlements s JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id WHERE "+where+" ORDER BY s.created_at DESC LIMIT 200").bind(...bind).all();
+        return respond({settlements:rows.results||[]});
+      }
+      if (path === "/api/delivery/settlements/collect-cod" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const membership=await env.DB.prepare("SELECT partner_id,role FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"Active delivery-person access required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',product_cash_collected_by=?,product_cash_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND cod_collection_mode='delivery_person' AND product_payment_method='cod' AND product_payment_status='cod_selected'").bind(account.id,id,membership.partner_id,account.id).run();
+        if(!r.meta.changes)return respond({error:"This COD product payment is not assigned to you or has already been collected."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'product_cod_collected', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded COD product collection.')").bind(id,account.id,id).run();
+        return respond({ok:true,message:"COD product collection recorded. The amount remains payable to the shop."});
+      }
+      if (path === "/api/admin/store-settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&account?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name FROM delivery_settlements s JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id ORDER BY s.created_at DESC LIMIT 500").all();
+        return respond({settlements:rows.results||[]});
       }
 
       return respond({
