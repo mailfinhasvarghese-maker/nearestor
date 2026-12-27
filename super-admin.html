@@ -87,4 +87,5 @@ $('providerForm').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntri
 $('providerSearch').addEventListener('input',renderProviders);$('resetCategory').onclick=()=>reset('categoryForm');$('resetProvider').onclick=()=>reset('providerForm');
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('categories').classList.toggle('hidden',b.dataset.tab!=='categories');$('providers').classList.toggle('hidden',b.dataset.tab!=='providers');});
 $('home').onclick=()=>location.href='/';$('goAdmin').onclick=()=>location.href='/admin-dashboard.html';$('signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';};init();
-</script><script src="/nattukaar-i18n.js"></script></body></html>
+</script><script src="/nattukaar-i18n.js"></script><link rel="stylesheet" href="/assets/ops.css?v=1">
+</body></html>
