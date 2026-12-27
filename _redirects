@@ -20,8 +20,8 @@
 /store/ /stores.html 200
 /stores /stores.html 200
 /stores/ /stores.html 200
-/store/register /store-register.html 200
-/store/register/ /store-register.html 200
+/store/register /provider/register/?type=store 302
+/store/register/ /provider/register/?type=store 302
 /store/login /store-login.html 200
 /store/login/ /store-login.html 200
 /store/dashboard /store-dashboard.html 200
