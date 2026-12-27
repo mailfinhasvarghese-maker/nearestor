@@ -2251,12 +2251,13 @@ export default {
         if(!env.IMAGES)return respond({error:"Image storage is not configured."},503);
         const store=await env.DB.prepare("SELECT id,upi_qr_image_key FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();
         if(!store)return respond({error:"Approved store account required."},403);
-        const body=await request.json(),value=String(body.data_url||""),match=value.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        const body=await request.json(),value=String(body.data_url||""),match=value.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
         if(!match)return respond({error:"Upload a JPG, PNG or WebP UPI QR image."},400);
-        const binary=atob(match[1]);if(binary.length>200*1024)return respond({error:"The compressed QR image must be 200 KB or smaller."},400);
+        const binary=atob(match[2]);if(binary.length>200*1024)return respond({error:"The compressed QR image must be 200 KB or smaller."},400);
         const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-        const key="stores/"+store.id+"/payment-qr/"+crypto.randomUUID()+".jpg";
-        await env.IMAGES.put(key,bytes,{httpMetadata:{contentType:"image/jpeg"}});
+        const contentType=match[1].toLowerCase()==="jpg"?"image/jpeg":"image/"+match[1].toLowerCase();
+        const key="stores/"+store.id+"/payment-qr/"+crypto.randomUUID()+"."+match[1].toLowerCase();
+        await env.IMAGES.put(key,bytes,{httpMetadata:{contentType}});
         await env.DB.prepare("UPDATE store_profiles SET upi_qr_image_key=?,upi_verified=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(key,store.id).run();
         if(store.upi_qr_image_key)await env.IMAGES.delete(store.upi_qr_image_key);
         return respond({ok:true,message:"UPI QR uploaded. Nearestor admin verification is required before customers can use it."});
