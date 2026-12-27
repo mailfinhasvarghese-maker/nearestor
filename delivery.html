@@ -35,7 +35,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <p class="hint">Search for an address or choose a point directly on the map. Select which location you are placing on the map first.</p>
 <div class="address-columns">
 <div class="address-column"><h3>Pickup address</h3>
-<div class="field"><div class="pickup-choice"><label for="pickupType">Pickup source</label><select id="pickupType"><option value="address">Enter an address</option><option value="business">Choose a shop or restaurant</option></select></div><div id="pickupAddressSearch"><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div><div id="pickupBusinessSearch" class="hidden"><input id="pickupBusinessInput" autocomplete="off" placeholder="Search registered shops and restaurants"><div class="address-list" id="pickupBusinessSuggestions"></div><div class="pickup-business-note">Only approved, active Nearestor shops and restaurants with a saved map location appear here.</div></div></div>
+<div class="field"><div class="pickup-choice"><label for="pickupType">Pickup source</label><select id="pickupType"><option value="address">Enter an address</option><option value="business">Choose a shop or restaurant</option></select></div><div class="field"><label for="pickupSavedAddress">Use a saved address</label><select id="pickupSavedAddress"><option value="">Choose saved pickup address</option></select></div><div id="pickupAddressSearch"><input id="pickupAddress" autocomplete="off" placeholder="Search pickup location"><div class="address-list" id="pickupSuggestions"></div></div><div id="pickupBusinessSearch" class="hidden"><input id="pickupBusinessInput" autocomplete="off" placeholder="Search registered shops and restaurants"><div class="address-list" id="pickupBusinessSuggestions"></div><div class="pickup-business-note">Only approved, active Nearestor shops and restaurants with a saved map location appear here.</div></div></div>
 <div class="field"><label for="pickupBuilding">House / building / apartment name *</label><input id="pickupBuilding" maxlength="160" placeholder="House or apartment name" required></div>
 <div class="field"><label for="pickupFloor">Floor number</label><input id="pickupFloor" maxlength="40" placeholder="e.g. 2nd floor"></div>
 <div class="field"><label for="pickupUnit">Flat / room number</label><input id="pickupUnit" maxlength="40" placeholder="e.g. Flat 2B"></div>
@@ -43,7 +43,7 @@ main{padding:26px 0 60px}.intro{margin-bottom:18px}.intro h1{font-size:28px;line
 <div class="field"><label for="pickupLandmark">Nearby landmark</label><input id="pickupLandmark" maxlength="160" placeholder="Nearby shop, junction, school etc."></div>
 </div>
 <div class="address-column"><h3>Destination address</h3>
-<div class="field"><label for="dropoffAddress">Search destination</label><input id="dropoffAddress" autocomplete="off" placeholder="Search destination location"><div class="address-list" id="dropoffSuggestions"></div></div>
+<div class="field"><label for="dropoffSavedAddress">Use a saved address</label><select id="dropoffSavedAddress"><option value="">Choose saved destination address</option></select></div><div class="field"><label for="dropoffAddress">Search destination</label><input id="dropoffAddress" autocomplete="off" placeholder="Search destination location"><div class="address-list" id="dropoffSuggestions"></div></div>
 <div class="field"><label for="dropoffBuilding">House / building / apartment name *</label><input id="dropoffBuilding" maxlength="160" placeholder="House or apartment name" required></div>
 <div class="field"><label for="dropoffFloor">Floor number</label><input id="dropoffFloor" maxlength="40" placeholder="e.g. 2nd floor"></div>
 <div class="field"><label for="dropoffUnit">Flat / room number</label><input id="dropoffUnit" maxlength="40" placeholder="e.g. Flat 2B"></div>
@@ -177,6 +177,31 @@ async function unlockDeliveryForAccount(){
   if(!response.ok||!data.account||!["customer","provider"].includes(data.account.role))throw Error("Please sign in with your Nearestor customer account.");
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
   $("accountStatus").textContent="Signed in as "+(data.account.display_name||data.account.email)+". Your delivery requests will be linked to this Nearestor account.";
+  try{
+   const saved=await api("/api/account/addresses");
+   const list=saved.addresses||[];
+   for(const id of ["pickupSavedAddress","dropoffSavedAddress"]){
+    const select=$(id);
+    list.forEach(a=>{const option=document.createElement("option");option.value=String(a.id);option.textContent=(a.label||"Address")+" · "+[a.address_line,a.locality].filter(Boolean).join(", ");option.dataset.address=JSON.stringify(a);select.appendChild(option);});
+    const def=list.find(a=>a.is_default);if(def)select.value=String(def.id);
+    select.addEventListener("change",()=>{
+     if(!select.value)return;
+     const a=JSON.parse(select.selectedOptions[0].dataset.address||"{}"),pickup=id==="pickupSavedAddress";
+     const prefix=pickup?"pickup":"dropoff";
+     $(prefix+"Address").value=[a.address_line,a.locality].filter(Boolean).join(", ");
+     $(prefix+"Building").value=a.building||a.address_line||"";
+     $(prefix+"Floor").value=a.floor||"";
+     $(prefix+"Unit").value=a.unit||"";
+     $(prefix+"Locality").value=a.locality||"";
+     $(prefix+"Landmark").value=a.landmark||"";
+     if(pickup){$("senderName").value=a.recipient_name||$("senderName").value;$("senderPhone").value=a.phone||$("senderPhone").value;}
+     else{$("recipientName").value=a.recipient_name||"";$("recipientPhone").value=a.phone||"";}
+     if(a.latitude!==null&&a.longitude!==null)chooseLocation(prefix,{lat:a.latitude,lng:a.longitude,label:[a.address_line,a.locality].filter(Boolean).join(", ")});
+     else showStatus("Saved address details loaded. Place the "+(pickup?"pickup":"destination")+" map pin to continue.");
+    });
+   }
+   if(list.length){$("pickupSavedAddress").dispatchEvent(new Event("change"));$("dropoffSavedAddress").value="";}
+  }catch(e){console.warn("Could not load saved addresses",e);}
   const senderSaved=localStorage.getItem("nearestor-delivery-sender");
   const senderDetails=senderSaved?(()=>{try{return JSON.parse(senderSaved)}catch(e){return null}})():null;
   $("senderName").value=senderDetails?.name||data.account.display_name||"";
