@@ -532,6 +532,8 @@ export default {
       if (path === "/api/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
+        const auth=request.headers.get("Authorization")||"",token=auth.startsWith("Bearer ")?auth.slice(7).trim():"",tokenHash=await hashText(token);
+        const activeProfile=await env.DB.prepare("SELECT profile_type AS type,profile_id FROM account_active_profiles WHERE token_hash=?").bind(tokenHash).first();
         const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
         // Provider links are additive. The legacy provider_id remains supported
         // until all existing provider workflows have moved to explicit profiles.
@@ -562,7 +564,7 @@ export default {
           }
         }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({ecosystem:"nearestor",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        return respond({ecosystem:"nearestor",profiles,active_profile:activeProfile||{type:"customer",profile_id:null},active_role:account.role,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/delivery/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
