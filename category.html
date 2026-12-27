@@ -2814,7 +2814,16 @@ refreshAccount().then(()=>{const hasReturn=!!new URLSearchParams(location.search
 initProviderMap();
 // Provider listings must load independently of the category-management API.
  // A category endpoint or category-card rendering failure must never block services.
- loadProviders();
+ // Links from the home cards can open a provider's profile or booking form directly.
+ loadProviders().then(()=>{
+   const params=new URLSearchParams(location.search);
+   const id=Number(params.get('book')||params.get('profile'));
+   const provider=id&&data.find(p=>p.id===id);
+   if(!provider)return;
+   if(params.has('book'))openModal('booking',provider);else openProfile(provider);
+   params.delete('book');params.delete('profile');
+   history.replaceState(history.state,'',location.pathname+(params.toString()?'?'+params:''));
+ });
  loadCategories().then(()=>{
    try {
      window.nattukaarRenderCategoryLanguage();
