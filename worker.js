@@ -1240,12 +1240,15 @@ export default {
           "AND (p.business_name LIKE ? ESCAPE '!' OR p.address LIKE ? ESCAPE '!' OR COALESCE(p.town,'') LIKE ? ESCAPE '!') "+
           "ORDER BY p.business_name LIMIT 8"
         ).bind(term,term,term).all();
-        return respond({businesses:(rows.results||[]).map(p=>({
-          id:p.id,name:p.business_name,address:p.address,town:p.town,district:p.district,
-          lat:Number(p.latitude),lng:Number(p.longitude),panchayat_id:p.panchayat_id||null,
-          panchayat_name:p.panchayat_name||null,
-          address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", ")
-        }))});
+        const stores=await env.DB.prepare(
+          "SELECT s.id,s.store_name,s.address,s.town,s.district,s.latitude,s.longitude,"+
+          "(SELECT dp.id FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(s.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(s.town,'')) LIMIT 1) AS panchayat_id,"+
+          "(SELECT dp.panchayat_name FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(s.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(s.town,'')) LIMIT 1) AS panchayat_name "+
+          "FROM store_profiles s WHERE s.status='active' AND s.address<>'' AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL AND (s.store_name LIKE ? ESCAPE '!' OR s.address LIKE ? ESCAPE '!' OR COALESCE(s.town,'') LIKE ? ESCAPE '!') ORDER BY s.store_name LIMIT 8"
+        ).bind(term,term,term).all();
+        const providerBusinesses=(rows.results||[]).map(p=>({id:p.id,name:p.business_name,address:p.address,town:p.town,district:p.district,lat:Number(p.latitude),lng:Number(p.longitude),panchayat_id:p.panchayat_id||null,panchayat_name:p.panchayat_name||null,address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", "),business_type:"service_provider"}));
+        const storeBusinesses=(stores.results||[]).map(s=>({id:s.id,name:s.store_name,address:s.address,town:s.town,district:s.district,lat:Number(s.latitude),lng:Number(s.longitude),panchayat_id:s.panchayat_id||null,panchayat_name:s.panchayat_name||null,address_label:[s.store_name,s.address,s.town,s.district].filter(Boolean).join(", "),business_type:"store"}));
+        return respond({businesses:[...storeBusinesses,...providerBusinesses].slice(0,12)});
       }
       if (path === "/api/delivery/geocode" && request.method === "GET") {
         if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
@@ -2072,6 +2075,20 @@ export default {
         return respond({ok:true,message:"Booking request submitted.",booking_request_id:result.meta.last_row_id,status:"pending"},201);
       }
 
+
+
+      if (path === "/api/admin/stores" && request.method === "GET") {
+        if(!(await isAdminKey(request,env)))return respond({error:"Unauthorized."},401);
+        const rows=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,status,created_at FROM store_profiles ORDER BY created_at DESC LIMIT 300").all();
+        return respond({stores:rows.results||[]});
+      }
+      if (path === "/api/admin/store-status" && request.method === "POST") {
+        if(!(await isAdminKey(request,env)))return respond({error:"Unauthorized."},401);
+        const body=await request.json(),id=Number(body.store_id),status=String(body.status||"");
+        if(!Number.isInteger(id)||id<1||!["active","suspended"].includes(status))return respond({error:"Provide a valid store_id and status (active or suspended)."},400);
+        const r=await env.DB.prepare("UPDATE store_profiles SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('pending','active','suspended')").bind(status,id).run();
+        if(!r.meta.changes)return respond({error:"Store not found."},404);return respond({ok:true,store_id:id,status});
+      }
 
       // Store Provider: store accounts are linked to an existing customer/provider login.
       if (path === "/api/store/register" && request.method === "POST") {
