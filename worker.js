@@ -2095,11 +2095,11 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in with a Nearestor customer account first."},401);
         const body=await request.json();
-        const storeName=String(body.store_name||"").trim().slice(0,160),contact=String(body.contact_name||account.display_name||"").trim().slice(0,100),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120);
+        const storeName=String(body.store_name||"").trim().slice(0,160),contact=String(body.contact_name||account.display_name||"").trim().slice(0,100),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude);
         if(!storeName||!contact||!phone||!address||!district)return respond({error:"Store name, contact name, phone, full address and district are required."},400);
         const exists=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(exists)return respond({error:"A store is already linked to this account."},409);
-        const result=await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,status) VALUES (?,?,?,?,?,?,?,'pending')").bind(account.id,storeName,contact,phone,address,district,town).run();
+        const result=await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?, 'pending')").bind(account.id,storeName,contact,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null).run();
         return respond({ok:true,store_id:result.meta.last_row_id,status:"pending",message:"Store registration submitted for Nearestor review."},201);
       }
       if (path === "/api/store/me" && request.method === "GET") {
@@ -2112,9 +2112,9 @@ export default {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"Store profile not found."},404);
-        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
+        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
         if(!storeName||!phone||!address||!district)return respond({error:"Store name, phone, address and district are required."},400);
-        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,hours,store.id).run();
+        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
         return respond({ok:true});
       }
       if (path === "/api/store/categories" && request.method === "GET") {
