@@ -2353,6 +2353,16 @@ export default {
         const rate=await env.DB.prepare("SELECT payout_inr,active,updated_at FROM delivery_partner_store_payout_rates WHERE partner_id=?").bind(access.membership.partner_id).first();
         return respond({payout_rate:rate||null});
       }
+      if (path === "/api/store/settlements/confirm-cash" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Approved store account required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET store_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND product_payment_method='cod' AND cod_collection_mode='delivery_person' AND product_payment_status='cod_collected' AND store_settled_at IS NULL").bind(id,store.id).run();
+        if(!r.meta.changes)return respond({error:"No COD cash handover is awaiting shop confirmation."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'shop_cash_received', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Shop confirmed receipt of COD product cash.')").bind(id,account.id,id).run();
+        return respond({ok:true,message:"Shop receipt of COD product cash recorded."});
+      }
       if (path === "/api/store/settlements" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
