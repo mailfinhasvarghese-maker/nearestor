@@ -88,4 +88,5 @@ $('policyForm').addEventListener('submit',async e=>{e.preventDefault();const b=f
 $('teamForm').addEventListener('submit',async e=>{e.preventDefault();const b=formValues(e.target);try{await api('/api/delivery/team','POST',b);e.target.reset();data=await api('/api/delivery/workspace');render();message('Team account added.');}catch(err){message(err.message,true);}});
 $('signOut').addEventListener('click',async()=>{try{if(token)await api('/api/auth/logout','POST',{});}catch(e){}localStorage.removeItem(tokenKey);token='';showLogin('You have signed out.');});
 load();
-</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script></body></html>
+</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script><link rel="stylesheet" href="/assets/ops.css?v=1">
+</body></html>

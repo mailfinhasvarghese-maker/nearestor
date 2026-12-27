@@ -80,5 +80,6 @@ $('roleForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=Ob
 $('staffForm').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.currentTarget));try{const d=await api('/api/admin/staff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});say('staffStatus',d.message,true);e.currentTarget.reset();}catch(err){say('staffStatus',err.message);}};
 $('categoryReset').onclick=()=>{resetForm('categoryForm');$('categoryIcon').value='';$('categoryIconFile').value='';updateCategoryIconPreview();};$('roleReset').onclick=()=>{resetForm('roleForm');renderPermissions();};$('goHome').onclick=()=>location.href='/';$('signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';};updateCategoryIconPreview();init();
 </script><script src="/nattukaar-i18n.js"></script>
+<link rel="stylesheet" href="/assets/ops.css?v=1">
 </body>
 </html>
