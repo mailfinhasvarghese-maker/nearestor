@@ -1375,6 +1375,7 @@ export default {
           const result=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(next,requestId,partnerId).run();
           if(!result.meta.changes)return respond({error:"The request was updated by another team member. Refresh the inbox."},409);
           await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,partnerId,access.account.id,next,reason).run();
+          if(action==="reject")await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=?").bind(requestId).run();
           if(action==="accept"){
             const dispatch=await autoAssignDelivery(env,partnerId,requestId,access.account.id);
             return respond({ok:true,status:next,dispatch,message:dispatch.assigned?"Request accepted and automatically offered to the best available delivery person.": "Request accepted. No eligible delivery person is currently online; use manual assignment or retry when someone becomes available."});
@@ -1500,6 +1501,7 @@ export default {
           env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId),
           env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'cancelled','Cancelled by customer before pickup.')").bind(requestId,row.partner_id,account.id)
         ]);
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=?").bind(requestId).run();
         return respond({ok:true,status:"cancelled",message:"Your delivery request has been cancelled."});
       }
 
@@ -2363,6 +2365,7 @@ export default {
         const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',store_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND product_payment_method='cod' AND store_settled_at IS NULL AND ((cod_collection_mode='delivery_person' AND product_payment_status='cod_collected') OR (cod_collection_mode='shop_direct' AND product_payment_status='cod_selected' AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')))").bind(id,store.id).run();
         if(!r.meta.changes)return respond({error:"No COD cash handover is awaiting shop confirmation."},409);
         await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'shop_cash_received', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Shop confirmed receipt of COD product cash.')").bind(id,account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
         return respond({ok:true,message:"Shop receipt of COD product cash recorded."});
       }
       if (path === "/api/store/settlements" && request.method === "GET") {
@@ -2377,9 +2380,10 @@ export default {
         if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
         const membership=await env.DB.prepare("SELECT partner_id FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
         if(!membership)return respond({error:"Active delivery-person access required."},403);
-        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',delivery_fee_collected_by=?,delivery_fee_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND delivery_fee_status='pending'").bind(account.id,id,membership.partner_id,account.id).run();
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',delivery_fee_collected_by=?,delivery_fee_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND delivery_charge_payer='customer' AND delivery_fee_status='pending'").bind(account.id,id,membership.partner_id,account.id).run();
         if(!r.meta.changes)return respond({error:"Delivery fee is not assigned to you or has already been recorded."},409);
         await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'delivery_fee_collected', (SELECT delivery_fee_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded delivery-fee collection.')").bind(id,account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
         return respond({ok:true,message:"Delivery-fee collection recorded."});
       }
       if (path === "/api/delivery/settlements/pay-person" && request.method === "POST") {
@@ -2391,7 +2395,20 @@ export default {
         const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_paid_at=CURRENT_TIMESTAMP,delivery_person_paid_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id IS NOT NULL AND delivery_person_paid_at IS NULL AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')").bind(access.account.id,id,access.membership.partner_id).run();
         if(!r.meta.changes)return respond({error:"The delivery must be completed and assigned to a person before payout can be recorded."},409);
         await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'delivery_person_paid', (SELECT delivery_person_payout_inr FROM delivery_settlements WHERE id=?), 'Partner recorded payment of the delivery-person payout.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
         return respond({ok:true,message:"Delivery-person payout recorded."});
+      }
+      if (path === "/api/delivery/settlements/mark-shop-fee-received" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can record shop fee receipt."},403);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',partner_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_charge_payer='shop' AND delivery_fee_status='pending'").bind(id,access.membership.partner_id).run();
+        if(!r.meta.changes)return respond({error:"This shop-paid delivery fee is not awaiting receipt."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'shop_delivery_fee_received', (SELECT delivery_fee_inr FROM delivery_settlements WHERE id=?), 'Partner recorded receipt of delivery fee from the shop.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Shop delivery-fee receipt recorded."});
       }
       if (path === "/api/delivery/settlements/partner-settle" && request.method === "POST") {
         const access=await getDeliveryMembership(request,env.DB);
@@ -2402,6 +2419,7 @@ export default {
         const r=await env.DB.prepare("UPDATE delivery_settlements SET partner_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND partner_settled_at IS NULL AND delivery_fee_status='collected'").bind(id,access.membership.partner_id).run();
         if(!r.meta.changes)return respond({error:"This settlement is not ready for partner settlement."},409);
         await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'partner_settled', (SELECT delivery_partner_due_inr FROM delivery_settlements WHERE id=?), 'Partner settlement recorded.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
         return respond({ok:true,message:"Partner settlement recorded."});
       }
       // Partner, delivery-person and super-admin settlement views share the same immutable ledger.
