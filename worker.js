@@ -509,13 +509,62 @@ export default {
         const account = await getAccount(request,env.DB);
         return account ? respond({account}) : respond({error:"Please sign in."},401);
       }
+      if (path === "/api/account/active-profile" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json(),type=String(body.type||""),profileId=body.profile_id==null?null:Number(body.profile_id);
+        const auth=request.headers.get("Authorization")||"",token=auth.startsWith("Bearer ")?auth.slice(7).trim():"",tokenHash=await hashText(token);
+        let valid=false;
+        if(type==="customer"&&profileId===null)valid=true;
+        else if(type==="admin"&&profileId===null&&(account.role==="admin"||account.role==="staff"))valid=true;
+        else if(type==="provider"&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT provider_id FROM account_provider_profiles WHERE account_id=? AND provider_id=? UNION SELECT provider_id FROM user_accounts WHERE id=? AND provider_id=?").bind(account.id,profileId,account.id,profileId).first();valid=!!row;
+        }else if(type==="store"&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND account_id=?").bind(profileId,account.id).first();valid=!!row;
+        }else if(["delivery_person","delivery_partner","delivery_operations"].includes(type)&&Number.isInteger(profileId)&&profileId>0){
+          const row=await env.DB.prepare("SELECT role FROM delivery_partner_users WHERE account_id=? AND partner_id=? AND status=?").bind(account.id,profileId,"active").first();
+          valid=!!row&&(type==="delivery_person"?row.role==="delivery_person":type==="delivery_partner"?["owner","manager"].includes(row.role):["owner","manager","dispatcher"].includes(row.role));
+        }
+        if(!valid)return respond({error:"That workspace is not linked to your account or you do not have permission to access it."},403);
+        await env.DB.prepare("INSERT INTO account_active_profiles (token_hash,profile_type,profile_id,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(token_hash) DO UPDATE SET profile_type=excluded.profile_type,profile_id=excluded.profile_id,updated_at=CURRENT_TIMESTAMP").bind(tokenHash,type,profileId).run();
+        return respond({ok:true,active_profile:{type,profile_id:profileId}});
+      }
       if (path === "/api/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
+        const auth=request.headers.get("Authorization")||"",token=auth.startsWith("Bearer ")?auth.slice(7).trim():"",tokenHash=await hashText(token);
+        const activeProfile=await env.DB.prepare("SELECT profile_type AS type,profile_id FROM account_active_profiles WHERE token_hash=?").bind(tokenHash).first();
         const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
-        if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider/"});
+        // Provider links are additive. The legacy provider_id remains supported
+        // until all existing provider workflows have moved to explicit profiles.
+        const providerLinks=await env.DB.prepare(
+          "SELECT p.id FROM account_provider_profiles ap JOIN providers p ON p.id=ap.provider_id WHERE ap.account_id=? " +
+          "UNION SELECT p.id FROM providers p WHERE p.id=? ORDER BY id"
+        ).bind(account.id,account.provider_id||-1).all();
+        for(const provider of providerLinks.results||[]){
+          profiles.push({type:"provider",profile_id:provider.id,label:"Service Provider",url:"/provider/",provider_id:provider.id});
+        }
+        const stores=await env.DB.prepare(
+          "SELECT id,store_name FROM store_profiles WHERE account_id=? ORDER BY id"
+        ).bind(account.id).all();
+        for(const store of stores.results||[]){
+          profiles.push({type:"store",profile_id:store.id,label:store.store_name||"Shop / Restaurant",url:"/store-dashboard.html",store_id:store.id});
+        }
+        const memberships=await env.DB.prepare(
+          "SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name"
+        ).bind(account.id).all();
+        for(const membership of memberships.results||[]){
+          if(membership.role==="delivery_person"){
+            profiles.push({type:"delivery_person",profile_id:membership.partner_id,label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
+          }else if(["owner","manager"].includes(membership.role)){
+            profiles.push({type:"delivery_partner",profile_id:membership.partner_id,label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
+            profiles.push({type:"delivery_operations",profile_id:membership.partner_id,label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          }else if(membership.role==="dispatcher"){
+            profiles.push({type:"delivery_operations",profile_id:membership.partner_id,label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+          }
+        }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        return respond({ecosystem:"nearestor",profiles,active_profile:activeProfile||{type:"customer",profile_id:null},active_role:account.role,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/delivery/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
@@ -1767,8 +1816,6 @@ export default {
           if (signedInAccount) {
             if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
             if (signedInAccount.email.toLowerCase() !== email) return respond({error:"Use the same email address as your signed-in account."},400);
-            const exists = await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(signedInAccount.id).first();
-            if (exists) return respond({error:"A store is already linked to this account."},409);
           } else {
             if (password.length < 10 || password.length > 200) return respond({error:"A password of at least 10 characters is required."},400);
             if (await env.DB.prepare("SELECT id FROM user_accounts WHERE email=?").bind(email).first()) return respond({error:"An account with this email already exists. Sign in first to register the store."},409);
@@ -1793,7 +1840,6 @@ export default {
         if (signedInAccount) {
           if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a provider profile."},403);
           if (signedInAccount.email.toLowerCase() !== accountEmail) return respond({error:"Use the same email address as your signed-in account."},400);
-          if (signedInAccount.provider_id) return respond({error:"A provider profile is already linked to this account. Open your provider dashboard to manage it."},409);
         } else {
           if (accountPassword.length < 10 || accountPassword.length > 200) return respond({error:"A password of at least 10 characters is required for a new provider account."},400);
 
@@ -1869,7 +1915,8 @@ export default {
         let accountId, token;
         if (signedInAccount) {
           accountId = signedInAccount.id;
-          await env.DB.prepare("UPDATE user_accounts SET role='provider',provider_id=? WHERE id=?").bind(providerId,accountId).run();
+          // Preserve the legacy default provider_id while recording every linked profile.
+          await env.DB.prepare("UPDATE user_accounts SET role=CASE WHEN provider_id IS NULL THEN 'provider' ELSE role END,provider_id=COALESCE(provider_id,?) WHERE id=?").bind(providerId,accountId).run();
           token = request.headers.get("Authorization").slice(7).trim();
         } else {
           const salt = randomToken();
@@ -1878,6 +1925,7 @@ export default {
           accountId = accountResult.meta.last_row_id;
           token = await issueSession(accountId, env.DB);
         }
+        await env.DB.prepare("INSERT OR IGNORE INTO account_provider_profiles (account_id,provider_id) VALUES (?,?)").bind(accountId,providerId).run();
         return respond({
           ok: true,
           message: "Provider registration submitted for review. Your existing account is now linked to a provider profile.",
