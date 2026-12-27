@@ -2,6 +2,7 @@
 ALTER TABLE store_profiles ADD COLUMN upi_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE store_profiles ADD COLUMN upi_qr_image_key TEXT;
 ALTER TABLE store_profiles ADD COLUMN upi_enabled INTEGER NOT NULL DEFAULT 0 CHECK(upi_enabled IN (0,1));
+ALTER TABLE store_profiles ADD COLUMN upi_verified INTEGER NOT NULL DEFAULT 0 CHECK(upi_verified IN (0,1));
 ALTER TABLE store_profiles ADD COLUMN cod_enabled INTEGER NOT NULL DEFAULT 1 CHECK(cod_enabled IN (0,1));
 -- If delivery_person collects COD product money, it is tracked as shop money held by the delivery team.
 -- If shop_direct, the customer pays the shop at the door and the delivery person collects only the delivery fee.
