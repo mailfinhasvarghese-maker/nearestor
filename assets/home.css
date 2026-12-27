@@ -68,3 +68,7 @@ main .cta .cta-box .btn{background:#fff!important;color:#173c69!important;font-w
 
 main .hero h1 em{display:block}
 main #providers,main #how,main .map-section,main .cta{border:0!important}
+
+/* Let long Malayalam/Hindi words wrap on very narrow phones. */
+.cta-box,.cta-box>*{min-width:0;overflow-wrap:anywhere}
+.cta-box .btn{white-space:normal;max-width:100%}
