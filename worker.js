@@ -2198,7 +2198,7 @@ export default {
         return respond({stores:rows.results||[]});
       }
       if (path.startsWith("/api/stores/") && request.method === "GET" && /^\/api\/stores\/\d+$/.test(path)) {
-        const id=Number(path.split("/").pop()),store=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,working_hours_json FROM store_profiles WHERE id=? AND status='active'").bind(id).first();
+        const id=Number(path.split("/").pop()),store=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,working_hours_json,upi_id,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE id=? AND status='active'").bind(id).first();
         if(!store)return respond({error:"Store not found."},404);
         const [categories,products,reviews]=await Promise.all([
           env.DB.prepare("SELECT id,name,description FROM store_categories WHERE store_id=? AND active=1 ORDER BY sort_order,name").bind(id).all(),
@@ -2245,6 +2245,38 @@ export default {
       }
 
 
+      if (path === "/api/store/payment-qr" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        if(!env.IMAGES)return respond({error:"Image storage is not configured."},503);
+        const store=await env.DB.prepare("SELECT id,upi_qr_image_key FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();
+        if(!store)return respond({error:"Approved store account required."},403);
+        const body=await request.json(),value=String(body.data_url||""),match=value.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        if(!match)return respond({error:"Upload a JPG, PNG or WebP UPI QR image."},400);
+        const binary=atob(match[1]);if(binary.length>200*1024)return respond({error:"The compressed QR image must be 200 KB or smaller."},400);
+        const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        const key="stores/"+store.id+"/payment-qr/"+crypto.randomUUID()+".jpg";
+        await env.IMAGES.put(key,bytes,{httpMetadata:{contentType:"image/jpeg"}});
+        await env.DB.prepare("UPDATE store_profiles SET upi_qr_image_key=?,upi_verified=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(key,store.id).run();
+        if(store.upi_qr_image_key)await env.IMAGES.delete(store.upi_qr_image_key);
+        return respond({ok:true,message:"UPI QR uploaded. Nearestor admin verification is required before customers can use it."});
+      }
+      if (path === "/api/store/payment-qr" && request.method === "GET") {
+        const id=Number(url.searchParams.get("store_id"));
+        if(!Number.isInteger(id)||id<1)return respond({error:"Invalid store."},400);
+        const store=await env.DB.prepare("SELECT upi_qr_image_key FROM store_profiles WHERE id=? AND status='active' AND upi_enabled=1 AND upi_verified=1").bind(id).first();
+        if(!store?.upi_qr_image_key||!env.IMAGES)return respond({error:"Verified UPI QR is unavailable."},404);
+        const object=await env.IMAGES.get(store.upi_qr_image_key);if(!object)return respond({error:"UPI QR image not found."},404);
+        return new Response(object.body,{headers:{"Content-Type":object.httpMetadata?.contentType||"image/jpeg","Cache-Control":"public, max-age=300","Access-Control-Allow-Origin":"*"}});
+      }
+      if (path === "/api/admin/store-upi-verify" && request.method === "POST") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const body=await request.json(),id=Number(body.store_id),verified=body.verified===true;
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid store."},400);
+        const r=await env.DB.prepare("UPDATE store_profiles SET upi_verified=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND upi_enabled=1 AND upi_id<>'' AND upi_qr_image_key IS NOT NULL").bind(verified?1:0,id).run();
+        if(!r.meta.changes)return respond({error:"Store UPI ID and QR image must be submitted before verification."},409);
+        return respond({ok:true,verified});
+      }
+
       // Store payment settings: UPI details are shown to customers; activation remains admin-verifiable.
       if (path === "/api/store/payment-settings" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
@@ -2252,7 +2284,7 @@ export default {
         const body=await request.json(),upiId=String(body.upi_id||"").trim().slice(0,120),upiEnabled=body.upi_enabled===true,codEnabled=body.cod_enabled!==false,mode=String(body.cod_collection_mode||"delivery_person");
         if(upiEnabled&&!/^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,60}$/.test(upiId))return respond({error:"Enter a valid UPI ID before enabling UPI payments."},400);
         if(!["delivery_person","shop_direct"].includes(mode))return respond({error:"Choose a valid COD collection arrangement."},400);
-        await env.DB.prepare("UPDATE store_profiles SET upi_id=?,upi_enabled=?,cod_enabled=?,cod_collection_mode=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(upiId,upiEnabled?1:0,codEnabled?1:0,mode,store.id).run();
+        await env.DB.prepare("UPDATE store_profiles SET upi_id=?,upi_enabled=?,upi_verified=0,cod_enabled=?,cod_collection_mode=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(upiId,upiEnabled?1:0,codEnabled?1:0,mode,store.id).run();
         return respond({ok:true,message:"Store payment settings saved. UPI activation is subject to admin verification."});
       }
       // Customer submits UPI reference or selects COD. The shop alone confirms UPI receipt.
@@ -2260,13 +2292,13 @@ export default {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const body=await request.json(),id=Number(body.order_id),action=String(body.action||"");
         if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid store order."},400);
-        const order=await env.DB.prepare("SELECT o.id,o.customer_account_id,o.store_id,o.status,o.agreed_product_total_inr,s.upi_enabled,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=?").bind(id).first();
+        const order=await env.DB.prepare("SELECT o.id,o.customer_account_id,o.store_id,o.status,o.agreed_product_total_inr,s.upi_enabled,s.upi_verified,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=?").bind(id).first();
         if(!order)return respond({error:"Store order not found."},404);
         if(order.customer_account_id===account.id){
           if(order.status!=="confirmed"&&order.status!=="ready_for_pickup")return respond({error:"Wait for the shop to confirm the product request and final amount."},409);
           if(action==="submit_upi"){
             const utr=String(body.utr||"").trim().slice(0,80);
-            if(!Number(order.upi_enabled))return respond({error:"This shop has not enabled verified UPI payments."},409);
+            if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
             if(!utr||utr.length<6)return respond({error:"Enter the UPI transaction reference/UTR."},400);
             await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='payment_submitted',product_payment_utr=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(utr,id,account.id).run();
             return respond({ok:true,message:"UPI reference submitted. The shop must verify receipt before delivery can proceed."});
