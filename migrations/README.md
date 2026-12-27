@@ -96,3 +96,10 @@ Verify the sending domain and DNS records in Resend before enabling these
 settings. Reset tokens are stored only as SHA-256 hashes, expire after 30
 minutes, and are invalidated after use. A successful reset revokes all existing
 sessions and signs the user in with a new session.
+
+- `0008_customer_account_addresses.sql` adds the account contact phone field,
+  per-account saved addresses and expiring email-change verification tokens.
+  It is additive and has **not been applied to production**. Because the
+  production migration ledger is unreconciled, do not use the generic Wrangler
+  migration runner. Apply only through the reviewed manual SQL rollout after
+  backup and explicit production authorization.
