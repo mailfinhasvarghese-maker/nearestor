@@ -14,6 +14,12 @@ FILES = [
     "delivery-operations.html",
     "delivery-person.html",
     "provider-dashboard.html",
+    "store-register.html",
+    "store-login.html",
+    "store-dashboard.html",
+    "stores.html",
+    "admin-stores.html",
+    "admin-store-settlements.html",
 ]
 SCRIPT_RE = re.compile(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script\s*>", re.I | re.S)
 
