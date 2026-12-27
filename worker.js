@@ -119,6 +119,7 @@ async function autoAssignDelivery(env,partnerId,requestId,actorId){
       env.DB.prepare("INSERT INTO delivery_dispatch_attempts (request_id,partner_id,delivery_person_account_id,status,offered_at) VALUES (?,?,?,'offered',CURRENT_TIMESTAMP)").bind(requestId,partnerId,person.account_id),
       env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'auto_assigned',?)").bind(requestId,partnerId,actorId,JSON.stringify({delivery_person_account_id:person.account_id,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0,score:Number(person.score.toFixed(4))}))
     ]);
+    await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=? AND partner_id=?").bind(person.account_id,requestId,partnerId).run();
     return {assigned:true,account_id:person.account_id,name:person.display_name,distance_km:Number(person.distance_km.toFixed(2)),rating:Number(person.avg_rating)||4,rating_count:Number(person.rating_count)||0};
   }
   return {assigned:false,reason:"no_available_people"};
@@ -1240,12 +1241,15 @@ export default {
           "AND (p.business_name LIKE ? ESCAPE '!' OR p.address LIKE ? ESCAPE '!' OR COALESCE(p.town,'') LIKE ? ESCAPE '!') "+
           "ORDER BY p.business_name LIMIT 8"
         ).bind(term,term,term).all();
-        return respond({businesses:(rows.results||[]).map(p=>({
-          id:p.id,name:p.business_name,address:p.address,town:p.town,district:p.district,
-          lat:Number(p.latitude),lng:Number(p.longitude),panchayat_id:p.panchayat_id||null,
-          panchayat_name:p.panchayat_name||null,
-          address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", ")
-        }))});
+        const stores=await env.DB.prepare(
+          "SELECT s.id,s.store_name,s.address,s.town,s.district,s.latitude,s.longitude,"+
+          "(SELECT dp.id FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(s.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(s.town,'')) LIMIT 1) AS panchayat_id,"+
+          "(SELECT dp.panchayat_name FROM delivery_panchayats dp WHERE dp.active=1 AND LOWER(dp.district)=LOWER(s.district) AND LOWER(dp.panchayat_name)=LOWER(COALESCE(s.town,'')) LIMIT 1) AS panchayat_name "+
+          "FROM store_profiles s WHERE s.status='active' AND s.address<>'' AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL AND (s.store_name LIKE ? ESCAPE '!' OR s.address LIKE ? ESCAPE '!' OR COALESCE(s.town,'') LIKE ? ESCAPE '!') ORDER BY s.store_name LIMIT 8"
+        ).bind(term,term,term).all();
+        const providerBusinesses=(rows.results||[]).map(p=>({id:p.id,name:p.business_name,address:p.address,town:p.town,district:p.district,lat:Number(p.latitude),lng:Number(p.longitude),panchayat_id:p.panchayat_id||null,panchayat_name:p.panchayat_name||null,address_label:[p.business_name,p.address,p.town,p.district].filter(Boolean).join(", "),business_type:"service_provider"}));
+        const storeBusinesses=(stores.results||[]).map(s=>({id:s.id,name:s.store_name,address:s.address,town:s.town,district:s.district,lat:Number(s.latitude),lng:Number(s.longitude),panchayat_id:s.panchayat_id||null,panchayat_name:s.panchayat_name||null,address_label:[s.store_name,s.address,s.town,s.district].filter(Boolean).join(", "),business_type:"store"}));
+        return respond({businesses:[...storeBusinesses,...providerBusinesses].slice(0,12)});
       }
       if (path === "/api/delivery/geocode" && request.method === "GET") {
         if(await rateLimited(env.DB,"delivery-geocode:"+ip,30,60))return respond({error:"Too many place searches. Please wait a moment."},429);
@@ -1282,9 +1286,35 @@ export default {
         let quote;try{quote=await calculateDeliveryQuotes(env,body);}catch(error){return respond({error:String(error.message||"Could not validate the delivery quote.")},400);}
         const offer=quote.offers.find(x=>x.partner_id===partnerId);
         if(!offer)return respond({error:"That delivery partner is no longer available for these locations or parcel details. Please refresh the quotes."},409);
+        let storeOrder=null,storePayout=null,chargePayer=null;
+        const storeOrderId=body.store_order_id==null?0:Number(body.store_order_id);
+        if(storeOrderId){
+          if(!Number.isInteger(storeOrderId)||storeOrderId<1)return respond({error:"Choose a valid store order."},400);
+          storeOrder=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND o.customer_account_id=? AND s.status='active'").bind(storeOrderId,account.id).first();
+          if(!storeOrder||storeOrder.status!=="ready_for_pickup")return respond({error:"The shop must confirm the order and mark it ready for pickup before delivery can be booked."},409);
+          const paid=storeOrder.product_payment_method==="upi"&&storeOrder.product_payment_status==="payment_confirmed";
+          const cod=storeOrder.product_payment_method==="cod"&&storeOrder.product_payment_status==="cod_selected";
+          if(!paid&&!cod)return respond({error:"The shop must confirm UPI receipt, or the customer must select the shop's COD option, before delivery booking."},409);
+          if(!Number.isFinite(Number(storeOrder.agreed_product_total_inr))||Number(storeOrder.agreed_product_total_inr)<0)return respond({error:"The shop has not set the final product amount."},409);
+          chargePayer=String(body.delivery_charge_payer||"");
+          if(!["shop","customer"].includes(chargePayer))return respond({error:"Choose whether the shop or customer pays the delivery charge."},400);
+          storePayout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(partnerId).first();
+          if(!storePayout)return respond({error:"This delivery partner has not configured its store-delivery team payout rate yet."},409);
+          if(Number(storePayout.payout_inr)>offer.price_inr)return respond({error:"The partner's delivery-person payout rate exceeds this delivery quote. The partner must adjust its rate."},409);
+        }
         const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           .bind(account.id,partnerId,fields.pickup_address,Number(body.pickup_lat),Number(body.pickup_lng),quote.pickup_panchayat_id,fields.dropoff_address,Number(body.dropoff_lat),Number(body.dropoff_lng),quote.dropoff_panchayat_id,fields.sender_name,fields.sender_phone,fields.recipient_name,fields.recipient_phone,quote.category,quote.weight_kg,quote.fragile?1:0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr).run();
         const requestId=result.meta.last_row_id;
+        if(storeOrder){
+          const personPayout=Number(storePayout.payout_inr),partnerDue=Math.max(0,Number(offer.price_inr)-personPayout);
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO delivery_settlements (delivery_request_id,store_order_id,store_id,partner_id,product_total_inr,product_payment_method,product_payment_status,product_payment_utr,product_payment_confirmed_by,product_payment_confirmed_at,delivery_fee_inr,delivery_charge_payer,delivery_person_payout_inr,delivery_partner_due_inr,cod_collection_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(requestId,storeOrder.id,storeOrder.store_id,partnerId,Number(storeOrder.agreed_product_total_inr),storeOrder.product_payment_method,storeOrder.product_payment_status,storeOrder.product_payment_utr||null,storeOrder.product_payment_confirmed_by||null,storeOrder.product_payment_confirmed_at||null,offer.price_inr,chargePayer,personPayout,partnerDue,storeOrder.cod_collection_mode),
+            env.DB.prepare("UPDATE store_order_intents SET delivery_request_id=?,delivery_charge_payer=?,delivery_fee_inr=?,status='delivery_booked',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(requestId,chargePayer,offer.price_inr,storeOrder.id,account.id)
+          ]);
+          const settlement=await env.DB.prepare("SELECT id FROM delivery_settlements WHERE delivery_request_id=?").bind(requestId).first();
+          if(storeOrder.product_payment_method==="upi")await env.DB.prepare("UPDATE delivery_settlements SET store_settled_at=CURRENT_TIMESTAMP WHERE id=?").bind(settlement.id).run();
+          if(settlement)await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'settlement_created', ?, ?)").bind(settlement.id,account.id,offer.price_inr,"Store delivery booking created; product and delivery amounts recorded separately.").run();
+        }
         const dispatchSetting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(partnerId).first();
         const automaticMode=!dispatchSetting||Number(dispatchSetting.enabled)===1;
         let status="requested",dispatch=null;
@@ -1345,6 +1375,7 @@ export default {
           const result=await env.DB.prepare("UPDATE delivery_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(next,requestId,partnerId).run();
           if(!result.meta.changes)return respond({error:"The request was updated by another team member. Refresh the inbox."},409);
           await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,?,?)").bind(requestId,partnerId,access.account.id,next,reason).run();
+          if(action==="reject")await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=?").bind(requestId).run();
           if(action==="accept"){
             const dispatch=await autoAssignDelivery(env,partnerId,requestId,access.account.id);
             return respond({ok:true,status:next,dispatch,message:dispatch.assigned?"Request accepted and automatically offered to the best available delivery person.": "Request accepted. No eligible delivery person is currently online; use manual assignment or retry when someone becomes available."});
@@ -1359,6 +1390,7 @@ export default {
         await env.DB.prepare("UPDATE delivery_dispatch_attempts SET status='expired',responded_at=CURRENT_TIMESTAMP WHERE request_id=? AND status='offered'").bind(requestId).run();
         await env.DB.prepare("INSERT INTO delivery_request_assignments (request_id,partner_id,delivery_person_account_id,assigned_by_account_id) VALUES (?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET delivery_person_account_id=excluded.delivery_person_account_id,assigned_by_account_id=excluded.assigned_by_account_id,assigned_at=CURRENT_TIMESTAMP").bind(requestId,partnerId,personId,access.account.id).run();
         await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'assigned',?)").bind(requestId,partnerId,access.account.id,String(personId)).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=? AND partner_id=?").bind(personId,requestId,partnerId).run();
         return respond({ok:true,message:"Delivery person assigned."});
       }
 
@@ -1469,6 +1501,7 @@ export default {
           env.DB.prepare("DELETE FROM delivery_delivery_otps WHERE request_id=?").bind(requestId),
           env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'cancelled','Cancelled by customer before pickup.')").bind(requestId,row.partner_id,account.id)
         ]);
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE delivery_request_id=?").bind(requestId).run();
         return respond({ok:true,status:"cancelled",message:"Your delivery request has been cancelled."});
       }
 
@@ -2070,6 +2103,351 @@ export default {
         if(!provider) return respond({error:"Active provider not found."},404);
         const result=await env.DB.prepare("INSERT INTO booking_requests (provider_id,customer_name,customer_phone,customer_email,service_date,service_location,details,status,customer_account_id) VALUES (?,?,?,?,?,?,?,'pending',?)").bind(providerId,customerName,customerPhone,account.email,String(body.service_date||"").trim()||null,serviceLocation,String(body.details||"").trim()||null,account.id).run();
         return respond({ok:true,message:"Booking request submitted.",booking_request_id:result.meta.last_row_id,status:"pending"},201);
+      }
+
+
+
+      if (path === "/api/admin/stores" && request.method === "GET") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const rows=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,status,upi_id,upi_enabled,upi_verified,upi_qr_image_key,cod_enabled,cod_collection_mode,created_at FROM store_profiles ORDER BY created_at DESC LIMIT 300").all();
+        return respond({stores:rows.results||[]});
+      }
+      if (path === "/api/admin/store-status" && request.method === "POST") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const body=await request.json(),id=Number(body.store_id),status=String(body.status||"");
+        if(!Number.isInteger(id)||id<1||!["active","suspended"].includes(status))return respond({error:"Provide a valid store_id and status (active or suspended)."},400);
+        const r=await env.DB.prepare("UPDATE store_profiles SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('pending','active','suspended')").bind(status,id).run();
+        if(!r.meta.changes)return respond({error:"Store not found."},404);return respond({ok:true,store_id:id,status});
+      }
+
+      // Store Provider: store accounts are linked to an existing customer/provider login.
+      if (path === "/api/store/register" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in with a Nearestor customer account first."},401);
+        const body=await request.json();
+        const storeName=String(body.store_name||"").trim().slice(0,160),contact=String(body.contact_name||account.display_name||"").trim().slice(0,100),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude);
+        if(!storeName||!contact||!phone||!address||!district)return respond({error:"Store name, contact name, phone, full address and district are required."},400);
+        const exists=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(exists)return respond({error:"A store is already linked to this account."},409);
+        const result=await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?, 'pending')").bind(account.id,storeName,contact,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null).run();
+        return respond({ok:true,store_id:result.meta.last_row_id,status:"pending",message:"Store registration submitted for Nearestor review."},201);
+      }
+      if (path === "/api/store/me" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(!store)return respond({error:"No store is linked to this account."},404);
+        return respond({store});
+      }
+      if (path === "/api/store/profile" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(!store)return respond({error:"Store profile not found."},404);
+        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
+        if(!storeName||!phone||!address||!district)return respond({error:"Store name, phone, address and district are required."},400);
+        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
+        return respond({ok:true});
+      }
+      if (path === "/api/store/categories" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,name,description,sort_order,active FROM store_categories WHERE store_id=? ORDER BY sort_order,name").bind(store.id).all();
+        return respond({categories:rows.results||[]});
+      }
+      if (path === "/api/store/categories" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),name=String(body.name||"").trim().slice(0,100),description=String(body.description||"").trim().slice(0,300);
+        if(!name)return respond({error:"Enter a category name."},400);
+        try{const r=await env.DB.prepare("INSERT INTO store_categories (store_id,name,description) VALUES (?,?,?)").bind(store.id,name,description).run();return respond({ok:true,id:r.meta.last_row_id},201);}catch(e){return respond({error:"That category already exists or could not be saved."},409);}
+      }
+      if (path === "/api/store/products" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT p.id,p.category_id,p.name,p.description,p.price_inr,p.unit_label,p.available,c.name AS category_name FROM store_products p LEFT JOIN store_categories c ON c.id=p.category_id WHERE p.store_id=? ORDER BY p.created_at DESC").bind(store.id).all();
+        return respond({products:rows.results||[]});
+      }
+      if (path === "/api/store/products" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id,plan_tier FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),name=String(body.name||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,1000),price=body.price_inr===""||body.price_inr==null?null:Number(body.price_inr),unit=String(body.unit_label||"").trim().slice(0,40),categoryId=body.category_id?Number(body.category_id):null;
+        if(!name||(price!==null&&(!Number.isFinite(price)||price<0||price>10000000)))return respond({error:"Enter a product name and a valid optional price."},400);
+        if(body.image_key)return respond({error:"Product images are a Premium feature and are not enabled at launch."},403);
+        if(categoryId&&!await env.DB.prepare("SELECT id FROM store_categories WHERE id=? AND store_id=? AND active=1").bind(categoryId,store.id).first())return respond({error:"Choose a category from your store."},400);
+        const r=await env.DB.prepare("INSERT INTO store_products (store_id,category_id,name,description,price_inr,unit_label) VALUES (?,?,?,?,?,?)").bind(store.id,categoryId,name,description,price,unit).run();
+        return respond({ok:true,id:r.meta.last_row_id},201);
+      }
+      if (path === "/api/store/products/update" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),id=Number(body.id),name=String(body.name||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,1000),price=body.price_inr===""||body.price_inr==null?null:Number(body.price_inr);
+        if(!Number.isInteger(id)||id<1||!name||(price!==null&&(!Number.isFinite(price)||price<0)))return respond({error:"Enter valid product details."},400);
+        const r=await env.DB.prepare("UPDATE store_products SET name=?,description=?,price_inr=?,available=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=?").bind(name,description,price,body.available===false?0:1,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Product not found."},404);return respond({ok:true});
+      }
+      if (path === "/api/stores" && request.method === "GET") {
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
+        const term="%"+q.replace(/[!%_]/g,"!$&")+"%";
+        const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
+        return respond({stores:rows.results||[]});
+      }
+      if (path.startsWith("/api/stores/") && request.method === "GET" && /^[/]api[/]stores[/][0-9]+$/.test(path)) {
+        const id=Number(path.split("/").pop()),store=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,working_hours_json,upi_id,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE id=? AND status='active'").bind(id).first();
+        if(!store)return respond({error:"Store not found."},404);
+        const [categories,products,reviews]=await Promise.all([
+          env.DB.prepare("SELECT id,name,description FROM store_categories WHERE store_id=? AND active=1 ORDER BY sort_order,name").bind(id).all(),
+          env.DB.prepare("SELECT id,category_id,name,description,price_inr,unit_label FROM store_products WHERE store_id=? AND available=1 ORDER BY name").bind(id).all(),
+          env.DB.prepare("SELECT reviewer_name,rating,review_text,store_reply,created_at FROM store_reviews WHERE store_id=? AND status='published' ORDER BY created_at DESC LIMIT 50").bind(id).all()
+        ]);
+        return respond({store,categories:categories.results||[],products:products.results||[],reviews:reviews.results||[]});
+      }
+      if (path === "/api/store/order-intents" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to request a product from this store."},401);
+        const body=await request.json(),storeId=Number(body.store_id),summary=String(body.product_summary||"").trim().slice(0,1000),quantity=Number(body.quantity||1),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60),total=body.product_total_inr==null?null:Number(body.product_total_inr);
+        if(!Number.isInteger(storeId)||storeId<1||!summary||!Number.isInteger(quantity)||quantity<1||quantity>100||!name||!phone||(total!==null&&(!Number.isFinite(total)||total<0)))return respond({error:"Enter product details, quantity and customer contact details."},400);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND status='active'").bind(storeId).first();if(!store)return respond({error:"Store is not available."},404);
+        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr) VALUES (?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,quantity,total).run();
+        return respond({ok:true,order_id:r.meta.last_row_id,message:"Product request recorded. Contact the shop to confirm availability and product details. Product payment is handled directly with the shop; Nearestor collects delivery fees only."},201);
+      }
+
+      if (path === "/api/store/orders" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,agreed_product_total_inr,product_payment_method,product_payment_status,product_payment_utr,delivery_charge_payer,delivery_fee_inr,status,created_at FROM store_order_intents WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
+        return respond({orders:rows.results||[]});
+      }
+      if (path === "/api/store/order-status" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
+        const body=await request.json(),id=Number(body.id),status=String(body.status||"");
+        if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled"].includes(status))return respond({error:"Choose a valid order status."},400);
+        const total=body.product_total_inr==null?null:Number(body.product_total_inr);
+        if(status==="confirmed"&&(total===null||!Number.isFinite(total)||total<0))return respond({error:"Enter the final product amount confirmed by the shop."},400);
+        if(status==="ready_for_pickup"){
+          const current=await env.DB.prepare("SELECT product_payment_method,product_payment_status,agreed_product_total_inr FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
+          if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
+        }
+        const r=status==="confirmed"
+          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_product_total_inr=?,product_payment_status=CASE WHEN product_payment_method IS NULL THEN 'awaiting_payment' ELSE product_payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,total,id,store.id).run()
+          :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);return respond({ok:true});
+      }
+      if (path === "/api/store/reviews" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,reviewer_name,rating,review_text,store_reply,created_at FROM store_reviews WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
+        return respond({reviews:rows.results||[]});
+      }
+      if (path === "/api/store/review-reply" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const body=await request.json(),id=Number(body.id),reply=String(body.reply||"").trim().slice(0,1000);
+        if(!Number.isInteger(id)||id<1||!reply)return respond({error:"Enter a review reply."},400);
+        const r=await env.DB.prepare("UPDATE store_reviews SET store_reply=? WHERE id=? AND store_id=?").bind(reply,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Review not found."},404);return respond({ok:true});
+      }
+
+
+      if (path === "/api/store/payment-qr" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        if(!env.IMAGES)return respond({error:"Image storage is not configured."},503);
+        const store=await env.DB.prepare("SELECT id,upi_qr_image_key FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();
+        if(!store)return respond({error:"Approved store account required."},403);
+        const body=await request.json(),value=String(body.data_url||""),match=value.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        if(!match)return respond({error:"Upload a JPG, PNG or WebP UPI QR image."},400);
+        const binary=atob(match[2]);if(binary.length>200*1024)return respond({error:"The compressed QR image must be 200 KB or smaller."},400);
+        const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        const contentType=match[1].toLowerCase()==="jpg"?"image/jpeg":"image/"+match[1].toLowerCase();
+        const key="stores/"+store.id+"/payment-qr/"+crypto.randomUUID()+"."+match[1].toLowerCase();
+        await env.IMAGES.put(key,bytes,{httpMetadata:{contentType}});
+        await env.DB.prepare("UPDATE store_profiles SET upi_qr_image_key=?,upi_verified=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(key,store.id).run();
+        if(store.upi_qr_image_key)await env.IMAGES.delete(store.upi_qr_image_key);
+        return respond({ok:true,message:"UPI QR uploaded. Nearestor admin verification is required before customers can use it."});
+      }
+      if (path === "/api/store/payment-qr" && request.method === "GET") {
+        const id=Number(url.searchParams.get("store_id"));
+        if(!Number.isInteger(id)||id<1)return respond({error:"Invalid store."},400);
+        const store=await env.DB.prepare("SELECT upi_qr_image_key FROM store_profiles WHERE id=? AND status='active' AND upi_enabled=1 AND upi_verified=1").bind(id).first();
+        if(!store?.upi_qr_image_key||!env.IMAGES)return respond({error:"Verified UPI QR is unavailable."},404);
+        const object=await env.IMAGES.get(store.upi_qr_image_key);if(!object)return respond({error:"UPI QR image not found."},404);
+        return new Response(object.body,{headers:{"Content-Type":object.httpMetadata?.contentType||"image/jpeg","Cache-Control":"public, max-age=300","Access-Control-Allow-Origin":"*"}});
+      }
+      if (path === "/api/admin/store-payment-qr" && request.method === "GET") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const id=Number(url.searchParams.get("store_id"));if(!Number.isInteger(id)||id<1)return respond({error:"Invalid store."},400);
+        const store=await env.DB.prepare("SELECT upi_qr_image_key FROM store_profiles WHERE id=?").bind(id).first();
+        if(!store?.upi_qr_image_key||!env.IMAGES)return respond({error:"UPI QR image unavailable."},404);
+        const object=await env.IMAGES.get(store.upi_qr_image_key);if(!object)return respond({error:"UPI QR image not found."},404);
+        return new Response(object.body,{headers:{"Content-Type":object.httpMetadata?.contentType||"image/jpeg","Cache-Control":"no-store","Access-Control-Allow-Origin":"*"}});
+      }
+      if (path === "/api/admin/store-upi-verify" && request.method === "POST") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const body=await request.json(),id=Number(body.store_id),verified=body.verified===true;
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid store."},400);
+        const r=await env.DB.prepare("UPDATE store_profiles SET upi_verified=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND upi_enabled=1 AND upi_id<>'' AND upi_qr_image_key IS NOT NULL").bind(verified?1:0,id).run();
+        if(!r.meta.changes)return respond({error:"Store UPI ID and QR image must be submitted before verification."},409);
+        return respond({ok:true,verified});
+      }
+
+      // Store payment settings: UPI details are shown to customers; activation remains admin-verifiable.
+      if (path === "/api/store/payment-settings" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const body=await request.json(),upiId=String(body.upi_id||"").trim().slice(0,120),upiEnabled=body.upi_enabled===true,codEnabled=body.cod_enabled!==false,mode=String(body.cod_collection_mode||"delivery_person");
+        if(upiEnabled&&!/^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,60}$/.test(upiId))return respond({error:"Enter a valid UPI ID before enabling UPI payments."},400);
+        if(!["delivery_person","shop_direct"].includes(mode))return respond({error:"Choose a valid COD collection arrangement."},400);
+        await env.DB.prepare("UPDATE store_profiles SET upi_id=?,upi_enabled=?,upi_verified=0,cod_enabled=?,cod_collection_mode=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(upiId,upiEnabled?1:0,codEnabled?1:0,mode,store.id).run();
+        return respond({ok:true,message:"Store payment settings saved. UPI activation is subject to admin verification."});
+      }
+      // Customer submits UPI reference or selects COD. The shop alone confirms UPI receipt.
+      if (path === "/api/store/my-orders" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const rows=await env.DB.prepare("SELECT o.id,o.store_id,o.product_summary,o.quantity,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.product_payment_utr,o.delivery_charge_payer,o.delivery_fee_inr,o.delivery_request_id,o.created_at,s.store_name,s.phone,s.upi_id,s.upi_enabled,s.upi_verified,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.customer_account_id=? ORDER BY o.created_at DESC LIMIT 100").bind(account.id).all();
+        return respond({orders:rows.results||[]});
+      }
+      if (path === "/api/store/order-payment" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.order_id),action=String(body.action||"");
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid store order."},400);
+        const order=await env.DB.prepare("SELECT o.id,o.customer_account_id,o.store_id,o.status,o.agreed_product_total_inr,s.upi_enabled,s.upi_verified,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=?").bind(id).first();
+        if(!order)return respond({error:"Store order not found."},404);
+        if(order.customer_account_id===account.id){
+          if(order.status!=="confirmed"&&order.status!=="ready_for_pickup")return respond({error:"Wait for the shop to confirm the product request and final amount."},409);
+          if(action==="start_upi"){
+            if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='awaiting_payment',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(id,account.id).run();
+            return respond({ok:true,message:"Scan the shop's verified UPI QR, pay directly to the shop and submit the UTR."});
+          }
+          if(action==="submit_upi"){
+            const utr=String(body.utr||"").trim().slice(0,80);
+            if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
+            if(!utr||utr.length<6)return respond({error:"Enter the UPI transaction reference/UTR."},400);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='payment_submitted',product_payment_utr=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(utr,id,account.id).run();
+            return respond({ok:true,message:"UPI reference submitted. The shop must verify receipt before delivery can proceed."});
+          }
+          if(action==="choose_cod"){
+            if(!Number(order.cod_enabled))return respond({error:"This shop does not accept Cash on Delivery."},409);
+            await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(id,account.id).run();
+            return respond({ok:true,cod_collection_mode:order.cod_collection_mode,message:"Cash on Delivery selected. Delivery can be booked after the shop confirms the order."});
+          }
+          return respond({error:"Unsupported customer payment action."},400);
+        }
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND id=? AND status='active'").bind(account.id,order.store_id).first();
+        if(!store)return respond({error:"Only the approved shop can confirm this payment."},403);
+        if(action==="confirm_upi"){
+          const r=await env.DB.prepare("UPDATE store_order_intents SET product_payment_status='payment_confirmed',product_payment_confirmed_by=?,product_payment_confirmed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND product_payment_method='upi' AND product_payment_status='payment_submitted'").bind(account.id,id,store.id).run();
+          if(!r.meta.changes)return respond({error:"No submitted UPI payment is awaiting confirmation."},409);
+          return respond({ok:true,message:"UPI payment marked as received by the shop."});
+        }
+        return respond({error:"Unsupported shop payment action."},400);
+      }
+      // Delivery partner controls its own per-order delivery-person payout.
+      if (path === "/api/delivery/store-payout-rate" && request.method === "PUT") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a delivery partner owner or manager can set team payout rates."},403);
+        const body=await request.json(),amount=Number(body.payout_inr);
+        if(!Number.isFinite(amount)||amount<0||amount>100000)return respond({error:"Enter a valid non-negative payout amount."},400);
+        await env.DB.prepare("INSERT INTO delivery_partner_store_payout_rates (partner_id,payout_inr,active,updated_by_account_id,updated_at) VALUES (?,?,1,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET payout_inr=excluded.payout_inr,active=1,updated_by_account_id=excluded.updated_by_account_id,updated_at=CURRENT_TIMESTAMP").bind(access.membership.partner_id,amount,access.account.id).run();
+        return respond({ok:true,payout_inr:amount,message:"Store-delivery team payout rate saved. New settlements will use this rate."});
+      }
+      if (path === "/api/delivery/store-payout-rate" && request.method === "GET") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        const rate=await env.DB.prepare("SELECT payout_inr,active,updated_at FROM delivery_partner_store_payout_rates WHERE partner_id=?").bind(access.membership.partner_id).first();
+        return respond({payout_rate:rate||null});
+      }
+      if (path === "/api/store/settlements/confirm-cash" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Approved store account required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',store_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND product_payment_method='cod' AND store_settled_at IS NULL AND ((cod_collection_mode='delivery_person' AND product_payment_status='cod_collected') OR (cod_collection_mode='shop_direct' AND product_payment_status='cod_selected' AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')))").bind(id,store.id).run();
+        if(!r.meta.changes)return respond({error:"No COD cash handover is awaiting shop confirmation."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'shop_cash_received', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Shop confirmed receipt of COD product cash.')").bind(id,account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Shop receipt of COD product cash recorded."});
+      }
+      if (path === "/api/store/settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT s.*,r.status AS delivery_status FROM delivery_settlements s JOIN delivery_requests r ON r.id=s.delivery_request_id WHERE s.store_id=? ORDER BY s.created_at DESC LIMIT 200").bind(store.id).all();
+        return respond({settlements:rows.results||[]});
+      }
+      if (path === "/api/delivery/settlements/collect-delivery-fee" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const membership=await env.DB.prepare("SELECT partner_id FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"Active delivery-person access required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',delivery_fee_collected_by=?,delivery_fee_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND delivery_charge_payer='customer' AND delivery_fee_status='pending' AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')").bind(account.id,id,membership.partner_id,account.id).run();
+        if(!r.meta.changes)return respond({error:"Delivery fee is not assigned to you or has already been recorded."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'delivery_fee_collected', (SELECT delivery_fee_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded delivery-fee collection.')").bind(id,account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Delivery-fee collection recorded."});
+      }
+      if (path === "/api/delivery/settlements/pay-person" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can record team payouts."},403);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_person_paid_at=CURRENT_TIMESTAMP,delivery_person_paid_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id IS NOT NULL AND delivery_person_paid_at IS NULL AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')").bind(access.account.id,id,access.membership.partner_id).run();
+        if(!r.meta.changes)return respond({error:"The delivery must be completed and assigned to a person before payout can be recorded."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'delivery_person_paid', (SELECT delivery_person_payout_inr FROM delivery_settlements WHERE id=?), 'Partner recorded payment of the delivery-person payout.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Delivery-person payout recorded."});
+      }
+      if (path === "/api/delivery/settlements/mark-shop-fee-received" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can record shop fee receipt."},403);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',partner_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_charge_payer='shop' AND delivery_fee_status='pending'").bind(id,access.membership.partner_id).run();
+        if(!r.meta.changes)return respond({error:"This shop-paid delivery fee is not awaiting receipt."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'shop_delivery_fee_received', (SELECT delivery_fee_inr FROM delivery_settlements WHERE id=?), 'Partner recorded receipt of delivery fee from the shop.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Shop delivery-fee receipt recorded."});
+      }
+      if (path === "/api/delivery/settlements/partner-settle" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can record partner settlement."},403);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET partner_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND partner_settled_at IS NULL AND delivery_fee_status='collected'").bind(id,access.membership.partner_id).run();
+        if(!r.meta.changes)return respond({error:"This settlement is not ready for partner settlement."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'partner_settled', (SELECT delivery_partner_due_inr FROM delivery_settlements WHERE id=?), 'Partner settlement recorded.')").bind(id,access.account.id,id).run();
+        await env.DB.prepare("UPDATE delivery_settlements SET settlement_status='completed' WHERE id=? AND delivery_fee_status='collected' AND partner_settled_at IS NOT NULL AND delivery_person_paid_at IS NOT NULL AND (product_payment_method='upi' OR store_settled_at IS NOT NULL)").bind(id).run();
+        return respond({ok:true,message:"Partner settlement recorded."});
+      }
+      // Partner, delivery-person and super-admin settlement views share the same immutable ledger.
+      if (path === "/api/delivery/settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const isAdmin=account.role==="admin"||await isAdminKey(request,env);
+        const membership=await env.DB.prepare("SELECT partner_id,role FROM delivery_partner_users WHERE account_id=? AND status='active' LIMIT 1").bind(account.id).first();
+        const person=membership?.role==="delivery_person";
+        if(!isAdmin&&!membership)return respond({error:"Delivery settlement access required."},403);
+        const where=isAdmin?"1=1":person?"s.delivery_person_account_id=?":"s.partner_id=?";
+        const bind=isAdmin?[]:[person?account.id:membership.partner_id];
+        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name,r.status AS delivery_status FROM delivery_settlements s JOIN delivery_requests r ON r.id=s.delivery_request_id JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id WHERE "+where+" ORDER BY s.created_at DESC LIMIT 200").bind(...bind).all();
+        return respond({settlements:rows.results||[]});
+      }
+      if (path === "/api/delivery/settlements/collect-cod" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const membership=await env.DB.prepare("SELECT partner_id,role FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"Active delivery-person access required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',product_cash_collected_by=?,product_cash_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND cod_collection_mode='delivery_person' AND product_payment_method='cod' AND product_payment_status='cod_selected' AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')").bind(account.id,id,membership.partner_id,account.id).run();
+        if(!r.meta.changes)return respond({error:"This COD product payment is not assigned to you or has already been collected."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'product_cod_collected', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded COD product collection.')").bind(id,account.id,id).run();
+        return respond({ok:true,message:"COD product collection recorded. The amount remains payable to the shop."});
+      }
+      if (path === "/api/admin/store-settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&account?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const rows=await env.DB.prepare("SELECT s.*,sp.store_name,dp.company_name,COALESCE(ua.display_name,'') AS delivery_person_name FROM delivery_settlements s JOIN store_profiles sp ON sp.id=s.store_id JOIN delivery_partners dp ON dp.id=s.partner_id LEFT JOIN user_accounts ua ON ua.id=s.delivery_person_account_id ORDER BY s.created_at DESC LIMIT 500").all();
+        return respond({settlements:rows.results||[]});
       }
 
       return respond({
