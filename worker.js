@@ -2190,7 +2190,7 @@ export default {
         const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
         return respond({stores:rows.results||[]});
       }
-      if (path.startsWith("/api/stores/") && request.method === "GET" && /^\\/api\\/stores\\/\\d+$/.test(path)) {
+      if (path.startsWith("/api/stores/") && request.method === "GET" && /^[/]api[/]stores[/][0-9]+$/.test(path)) {
         const id=Number(path.split("/").pop()),store=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,working_hours_json,upi_id,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE id=? AND status='active'").bind(id).first();
         if(!store)return respond({error:"Store not found."},404);
         const [categories,products,reviews]=await Promise.all([
