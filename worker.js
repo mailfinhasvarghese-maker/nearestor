@@ -531,6 +531,101 @@ export default {
         if(!profiles.length)return respond({error:"This account has no active delivery access."},403);
         return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name}});
       }
+      if (path === "/api/account/profile" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const profile=await env.DB.prepare("SELECT id,email,display_name,phone,language,role,provider_id FROM user_accounts WHERE id=?").bind(account.id).first();
+        return respond({profile});
+      }
+      if (path === "/api/account/profile" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json(), name=String(body.display_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,40);
+        if(!name||!phone)return respond({error:"Name and contact number are required."},400);
+        if(!/^[+0-9() .-]{7,40}$/.test(phone))return respond({error:"Enter a valid contact number."},400);
+        await env.DB.prepare("UPDATE user_accounts SET display_name=?,phone=? WHERE id=?").bind(name,phone,account.id).run();
+        return respond({ok:true,message:"Profile updated.",profile:{display_name:name,phone}});
+      }
+      if (path === "/api/account/addresses" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const rows=await env.DB.prepare("SELECT id,label,recipient_name,phone,address_line,building,floor,unit,locality,landmark,latitude,longitude,is_default FROM customer_addresses WHERE account_id=? ORDER BY is_default DESC,id DESC").bind(account.id).all();
+        return respond({addresses:rows.results||[]});
+      }
+      if (path === "/api/account/addresses" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json(), action=String(body.action||"save");
+        if(action==="delete"){
+          const id=Number(body.id);
+          if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid address."},400);
+          await env.DB.prepare("DELETE FROM customer_addresses WHERE id=? AND account_id=?").bind(id,account.id).run();
+          return respond({ok:true,message:"Address deleted."});
+        }
+        if(action==="default"){
+          const id=Number(body.id);
+          if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid address."},400);
+          const row=await env.DB.prepare("SELECT id FROM customer_addresses WHERE id=? AND account_id=?").bind(id,account.id).first();
+          if(!row)return respond({error:"Saved address not found."},404);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE account_id=?").bind(account.id),
+            env.DB.prepare("UPDATE customer_addresses SET is_default=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND account_id=?").bind(id,account.id)
+          ]);
+          return respond({ok:true,message:"Default address updated."});
+        }
+        const id=body.id?Number(body.id):null, label=String(body.label||"Home").trim().slice(0,40)||"Home",
+          name=String(body.recipient_name||"").trim().slice(0,100), phone=String(body.phone||"").trim().slice(0,40),
+          address=String(body.address_line||"").trim().slice(0,300), building=String(body.building||"").trim().slice(0,120),
+          floor=String(body.floor||"").trim().slice(0,40), unit=String(body.unit||"").trim().slice(0,40),
+          locality=String(body.locality||"").trim().slice(0,160), landmark=String(body.landmark||"").trim().slice(0,160),
+          lat=body.latitude===""||body.latitude==null?null:Number(body.latitude), lng=body.longitude===""||body.longitude==null?null:Number(body.longitude);
+        if(!name||!phone||!address||!locality||!/^[+0-9() .-]{7,40}$/.test(phone))return respond({error:"Name, valid phone, address and locality are required."},400);
+        if((lat!==null&&(!Number.isFinite(lat)||lat < -90||lat > 90))||(lng!==null&&(!Number.isFinite(lng)||lng < -180||lng > 180)))return respond({error:"Map coordinates are invalid."},400);
+        if(id){
+          const updated=await env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address_line=?,building=?,floor=?,unit=?,locality=?,landmark=?,latitude=?,longitude=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND account_id=?").bind(label,name,phone,address,building||null,floor||null,unit||null,locality,landmark||null,lat,lng,id,account.id).run();
+          if(!updated.meta?.changes)return respond({error:"Saved address not found."},404);
+          if(body.is_default){
+            await env.DB.batch([
+              env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE account_id=?").bind(account.id),
+              env.DB.prepare("UPDATE customer_addresses SET is_default=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND account_id=?").bind(id,account.id)
+            ]);
+          }
+          return respond({ok:true,id,message:"Address updated."});
+        }
+        const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_addresses WHERE account_id=?").bind(account.id).first();
+        if(Number(count?.total||0)>=20)return respond({error:"You can save up to 20 addresses."},400);
+        const makeDefault=!!body.is_default||Number(count?.total||0)===0;
+        if(makeDefault)await env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE account_id=?").bind(account.id).run();
+        const inserted=await env.DB.prepare("INSERT INTO customer_addresses (account_id,label,recipient_name,phone,address_line,building,floor,unit,locality,landmark,latitude,longitude,is_default) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(account.id,label,name,phone,address,building||null,floor||null,unit||null,locality,landmark||null,lat,lng,makeDefault?1:0).run();
+        return respond({ok:true,id:inserted.meta.last_row_id,message:"Address saved."},201);
+      }
+      if (path === "/api/account/email-change/request" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        if(!env.RESEND_API_KEY||!env.RESEND_FROM_EMAIL)return respond({error:"Email verification is not configured. Contact Nearestor support."},503);
+        const body=await request.json(), email=String(body.email||"").trim().toLowerCase();
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return respond({error:"Enter a valid email address."},400);
+        if(email===account.email.toLowerCase())return respond({ok:true,message:"This is already your account email."});
+        if(await env.DB.prepare("SELECT id FROM user_accounts WHERE email=? AND id<>?").bind(email,account.id).first())return respond({error:"That email is already linked to another account."},409);
+        const raw=randomToken(), tokenHash=await hashText(raw);
+        await env.DB.prepare("DELETE FROM account_email_change_tokens WHERE account_id=?").bind(account.id).run();
+        await env.DB.prepare("INSERT INTO account_email_change_tokens (account_id,new_email,token_hash,expires_at) VALUES (?,?,?,datetime('now','+30 minutes'))").bind(account.id,email,tokenHash).run();
+        const url="https://nearestor.com/account.html?verify_email="+encodeURIComponent(raw);
+        const mail=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[email],subject:"Verify your new Nearestor email",html:"<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#19324d'><h2>Verify your new Nearestor email</h2><p>Use this link to confirm the email address for your account. It expires in 30 minutes.</p><p><a href='"+url+"' style='display:inline-block;padding:12px 18px;background:#173C69;color:#fff;text-decoration:none;border-radius:8px'>Verify email address</a></p><p>If you did not request this change, ignore this message.</p></div>"})});
+        if(!mail.ok)return respond({error:"Could not send the verification email. Try again later."},502);
+        return respond({ok:true,message:"Verification link sent to your new email address."});
+      }
+      if (path === "/api/account/email-change/verify" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json(), hash=await hashText(String(body.token||""));
+        const pending=await env.DB.prepare("SELECT id,new_email FROM account_email_change_tokens WHERE account_id=? AND token_hash=? AND expires_at>datetime('now')").bind(account.id,hash).first();
+        if(!pending)return respond({error:"This verification link is invalid or expired. Request a new one."},400);
+        try{await env.DB.prepare("UPDATE user_accounts SET email=? WHERE id=?").bind(pending.new_email,account.id).run();}
+        catch(_){return respond({error:"That email is already linked to another account."},409);}
+        await env.DB.prepare("DELETE FROM account_email_change_tokens WHERE account_id=?").bind(account.id).run();
+        return respond({ok:true,email:pending.new_email,message:"Email address updated."});
+      }
       if (path === "/api/account/language" && request.method === "POST") {
         const account = await getAccount(request,env.DB);
         if (!account) return respond({error:"Please sign in."},401);
