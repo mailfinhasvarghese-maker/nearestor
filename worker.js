@@ -2106,7 +2106,7 @@ export default {
 
       if (path === "/api/admin/stores" && request.method === "GET") {
         const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
-        const rows=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,status,created_at FROM store_profiles ORDER BY created_at DESC LIMIT 300").all();
+        const rows=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,status,upi_id,upi_enabled,upi_verified,upi_qr_image_key,cod_enabled,cod_collection_mode,created_at FROM store_profiles ORDER BY created_at DESC LIMIT 300").all();
         return respond({stores:rows.results||[]});
       }
       if (path === "/api/admin/store-status" && request.method === "POST") {
@@ -2267,6 +2267,14 @@ export default {
         if(!store?.upi_qr_image_key||!env.IMAGES)return respond({error:"Verified UPI QR is unavailable."},404);
         const object=await env.IMAGES.get(store.upi_qr_image_key);if(!object)return respond({error:"UPI QR image not found."},404);
         return new Response(object.body,{headers:{"Content-Type":object.httpMetadata?.contentType||"image/jpeg","Cache-Control":"public, max-age=300","Access-Control-Allow-Origin":"*"}});
+      }
+      if (path === "/api/admin/store-payment-qr" && request.method === "GET") {
+        const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
+        const id=Number(url.searchParams.get("store_id"));if(!Number.isInteger(id)||id<1)return respond({error:"Invalid store."},400);
+        const store=await env.DB.prepare("SELECT upi_qr_image_key FROM store_profiles WHERE id=?").bind(id).first();
+        if(!store?.upi_qr_image_key||!env.IMAGES)return respond({error:"UPI QR image unavailable."},404);
+        const object=await env.IMAGES.get(store.upi_qr_image_key);if(!object)return respond({error:"UPI QR image not found."},404);
+        return new Response(object.body,{headers:{"Content-Type":object.httpMetadata?.contentType||"image/jpeg","Cache-Control":"no-store","Access-Control-Allow-Origin":"*"}});
       }
       if (path === "/api/admin/store-upi-verify" && request.method === "POST") {
         const admin=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&admin?.role!=="admin")return respond({error:"Super admin access required."},403);
