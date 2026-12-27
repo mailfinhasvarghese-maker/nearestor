@@ -2072,6 +2072,116 @@ export default {
         return respond({ok:true,message:"Booking request submitted.",booking_request_id:result.meta.last_row_id,status:"pending"},201);
       }
 
+
+      // Store Provider: store accounts are linked to an existing customer/provider login.
+      if (path === "/api/store/register" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in with a Nearestor customer account first."},401);
+        const body=await request.json();
+        const storeName=String(body.store_name||"").trim().slice(0,160),contact=String(body.contact_name||account.display_name||"").trim().slice(0,100),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120);
+        if(!storeName||!contact||!phone||!address||!district)return respond({error:"Store name, contact name, phone, full address and district are required."},400);
+        const exists=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(exists)return respond({error:"A store is already linked to this account."},409);
+        const result=await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,status) VALUES (?,?,?,?,?,?,?,'pending')").bind(account.id,storeName,contact,phone,address,district,town).run();
+        return respond({ok:true,store_id:result.meta.last_row_id,status:"pending",message:"Store registration submitted for Nearestor review."},201);
+      }
+      if (path === "/api/store/me" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(!store)return respond({error:"No store is linked to this account."},404);
+        return respond({store});
+      }
+      if (path === "/api/store/profile" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        if(!store)return respond({error:"Store profile not found."},404);
+        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
+        if(!storeName||!phone||!address||!district)return respond({error:"Store name, phone, address and district are required."},400);
+        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,hours,store.id).run();
+        return respond({ok:true});
+      }
+      if (path === "/api/store/categories" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,name,description,sort_order,active FROM store_categories WHERE store_id=? ORDER BY sort_order,name").bind(store.id).all();
+        return respond({categories:rows.results||[]});
+      }
+      if (path === "/api/store/categories" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),name=String(body.name||"").trim().slice(0,100),description=String(body.description||"").trim().slice(0,300);
+        if(!name)return respond({error:"Enter a category name."},400);
+        try{const r=await env.DB.prepare("INSERT INTO store_categories (store_id,name,description) VALUES (?,?,?)").bind(store.id,name,description).run();return respond({ok:true,id:r.meta.last_row_id},201);}catch(e){return respond({error:"That category already exists or could not be saved."},409);}
+      }
+      if (path === "/api/store/products" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT p.id,p.category_id,p.name,p.description,p.price_inr,p.unit_label,p.available,c.name AS category_name FROM store_products p LEFT JOIN store_categories c ON c.id=p.category_id WHERE p.store_id=? ORDER BY p.created_at DESC").bind(store.id).all();
+        return respond({products:rows.results||[]});
+      }
+      if (path === "/api/store/products" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id,plan_tier FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),name=String(body.name||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,1000),price=body.price_inr===""||body.price_inr==null?null:Number(body.price_inr),unit=String(body.unit_label||"").trim().slice(0,40),categoryId=body.category_id?Number(body.category_id):null;
+        if(!name||(price!==null&&(!Number.isFinite(price)||price<0||price>10000000)))return respond({error:"Enter a product name and a valid optional price."},400);
+        if(body.image_key)return respond({error:"Product images are a Premium feature and are not enabled at launch."},403);
+        if(categoryId&&!await env.DB.prepare("SELECT id FROM store_categories WHERE id=? AND store_id=? AND active=1").bind(categoryId,store.id).first())return respond({error:"Choose a category from your store."},400);
+        const r=await env.DB.prepare("INSERT INTO store_products (store_id,category_id,name,description,price_inr,unit_label) VALUES (?,?,?,?,?,?)").bind(store.id,categoryId,name,description,price,unit).run();
+        return respond({ok:true,id:r.meta.last_row_id},201);
+      }
+      if (path === "/api/store/products/update" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Your store must be approved before you can manage it."},403);
+        const body=await request.json(),id=Number(body.id),name=String(body.name||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,1000),price=body.price_inr===""||body.price_inr==null?null:Number(body.price_inr);
+        if(!Number.isInteger(id)||id<1||!name||(price!==null&&(!Number.isFinite(price)||price<0)))return respond({error:"Enter valid product details."},400);
+        const r=await env.DB.prepare("UPDATE store_products SET name=?,description=?,price_inr=?,available=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=?").bind(name,description,price,body.available===false?0:1,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Product not found."},404);return respond({ok:true});
+      }
+      if (path === "/api/stores" && request.method === "GET") {
+        const q=String(url.searchParams.get("q")||"").trim().slice(0,100),term="%"+q.replace(/[!%_]/g,"!      return respond({
+        error: "API endpoint not found."")+"%";
+        const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
+        return respond({stores:rows.results||[]});
+      }
+      if (path.startsWith("/api/stores/") && request.method === "GET" && /^\/api\/stores\/\d+$/.test(path)) {
+        const id=Number(path.split("/").pop()),store=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,working_hours_json FROM store_profiles WHERE id=? AND status='active'").bind(id).first();
+        if(!store)return respond({error:"Store not found."},404);
+        const [categories,products,reviews]=await Promise.all([
+          env.DB.prepare("SELECT id,name,description FROM store_categories WHERE store_id=? AND active=1 ORDER BY sort_order,name").bind(id).all(),
+          env.DB.prepare("SELECT id,category_id,name,description,price_inr,unit_label FROM store_products WHERE store_id=? AND available=1 ORDER BY name").bind(id).all(),
+          env.DB.prepare("SELECT reviewer_name,rating,review_text,store_reply,created_at FROM store_reviews WHERE store_id=? AND status='published' ORDER BY created_at DESC LIMIT 50").bind(id).all()
+        ]);
+        return respond({store,categories:categories.results||[],products:products.results||[],reviews:reviews.results||[]});
+      }
+      if (path === "/api/store/orders" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,status,created_at FROM store_order_intents WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
+        return respond({orders:rows.results||[]});
+      }
+      if (path === "/api/store/order-status" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
+        const body=await request.json(),id=Number(body.id),status=String(body.status||"");
+        if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled"].includes(status))return respond({error:"Choose a valid order status."},400);
+        const r=await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Order request not found."},404);return respond({ok:true});
+      }
+      if (path === "/api/store/reviews" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT id,reviewer_name,rating,review_text,store_reply,created_at FROM store_reviews WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
+        return respond({reviews:rows.results||[]});
+      }
+      if (path === "/api/store/review-reply" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const body=await request.json(),id=Number(body.id),reply=String(body.reply||"").trim().slice(0,1000);
+        if(!Number.isInteger(id)||id<1||!reply)return respond({error:"Enter a review reply."},400);
+        const r=await env.DB.prepare("UPDATE store_reviews SET store_reply=? WHERE id=? AND store_id=?").bind(reply,id,store.id).run();
+        if(!r.meta.changes)return respond({error:"Review not found."},404);return respond({ok:true});
+      }
+
       return respond({
         error: "API endpoint not found."
       }, 404);
