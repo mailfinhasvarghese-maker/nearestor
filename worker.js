@@ -2131,7 +2131,7 @@ export default {
       }
       if (path === "/api/store/me" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
-        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"No store is linked to this account."},404);
         return respond({store});
       }
