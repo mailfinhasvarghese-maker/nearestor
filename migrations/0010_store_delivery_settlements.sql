@@ -71,6 +71,7 @@ CREATE INDEX idx_delivery_settlements_store ON delivery_settlements(store_id,pro
 CREATE INDEX idx_delivery_settlements_partner ON delivery_settlements(partner_id,delivery_fee_status,created_at);
 CREATE INDEX idx_delivery_settlements_person ON delivery_settlements(delivery_person_account_id,delivery_fee_status,created_at);
 
+ALTER TABLE delivery_settlements ADD COLUMN settlement_status TEXT NOT NULL DEFAULT 'open' CHECK(settlement_status IN ('open','cancelled','completed'));
 ALTER TABLE delivery_settlements ADD COLUMN delivery_person_paid_at TEXT;
 ALTER TABLE delivery_settlements ADD COLUMN delivery_person_paid_by INTEGER REFERENCES user_accounts(id);
 
