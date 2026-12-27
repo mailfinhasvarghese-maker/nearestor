@@ -10,9 +10,9 @@
  const FOOTER="<footer class=\"footer nz-footer\">\n  <div class=\"wrap footer-inner\">\n    <a class=\"brand\" href=\"/\" aria-label=\"Nearestor — Services Nearby, Always\"><svg class=\"brand-mark\" viewBox=\"0 0 40 40\" role=\"img\" aria-label=\"Nearestor\"><path d=\"M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z\" fill=\"#20B486\"/><path d=\"M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z\" fill=\"#fff\"/></svg><span class=\"brand-wordmark\">Nearestor</span></a>\n    <span data-nz=\"designed\">Designed for Kerala</span>\n    <span>© <span class=\"nz-year\"></span> Nearestor</span>\n  </div>\n</footer>";
  const BOTTOM="<nav class=\"nz-bottom\" aria-label=\"Main mobile navigation\">\n <a href=\"/\" data-nz-nav=\"home\" aria-label=\"Home\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z\"/></svg><span data-nz=\"home\">Home</span></a>\n <a href=\"/categories.html\" data-nz-nav=\"categories\" aria-label=\"Categories\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg><span data-nz=\"categories\">Categories</span></a>\n <a href=\"/account.html\" data-nz-nav=\"account\" aria-label=\"Account\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 8 0 0 1 16 0\"/></svg><span data-nz=\"account\">Account</span></a>\n <a href=\"/orders.html\" data-nz-nav=\"orders\" aria-label=\"Orders\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 3h12v18l-6-3-6 3z\"/><path d=\"M9 8h6M9 12h6\"/></svg><span data-nz=\"orders\">Orders</span></a>\n</nav>";
  const TEXT={
-  en:{login:'Login',account:'Account',local:'Search Locally',search:'Search services or providers',designed:'Designed for Kerala',home:'Home',categories:'Categories',orders:'Orders'},
-  ml:{login:'ലോഗിൻ',account:'അക്കൗണ്ട്',local:'സമീപത്ത് തിരയുക',search:'സേവനങ്ങൾ തിരയുക',designed:'കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത്',home:'ഹോം',categories:'വിഭാഗങ്ങൾ',orders:'ഓർഡറുകൾ'},
-  hi:{login:'लॉगिन',account:'अकाउंट',local:'आस-पास खोजें',search:'सेवाएँ खोजें',designed:'केरल के लिए बनाया गया',home:'होम',categories:'श्रेणियाँ',orders:'ऑर्डर'}
+  en:{login:'Login',account:'Account',local:'Search Locally',search:'Search services or providers',designed:'Designed for Kerala',home:'Home',categories:'Categories',orders:'Orders',myOrders:'My Orders'},
+  ml:{myOrders:'എന്റെ ഓർഡറുകൾ',login:'ലോഗിൻ',account:'അക്കൗണ്ട്',local:'സമീപത്ത് തിരയുക',search:'സേവനങ്ങൾ തിരയുക',designed:'കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത്',home:'ഹോം',categories:'വിഭാഗങ്ങൾ',orders:'ഓർഡറുകൾ'},
+  hi:{myOrders:'मेरे ऑर्डर',login:'लॉगिन',account:'अकाउंट',local:'आस-पास खोजें',search:'सेवाएँ खोजें',designed:'केरल के लिए बनाया गया',home:'होम',categories:'श्रेणियाँ',orders:'ऑर्डर'}
  };
  const LABEL={en:'EN',ml:'മലയാളം',hi:'हिन्दी'};
  const get=(store,key)=>{try{return window[store].getItem(key);}catch(e){return null;}};
@@ -57,6 +57,13 @@
  const sync=()=>{if(window.scrollY>80)header.classList.add('is-scrolled');else if(window.scrollY<10)header.classList.remove('is-scrolled');};
  sync();window.addEventListener('scroll',sync,{passive:true});
  if(token)header.classList.add('is-authenticated');
+
+ /* Desktop header links: the same places the bottom bar offers on phones and tablets. */
+ const deskLink=(href,key,icon)=>'<a class="nz-desk" href="'+href+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+icon+'</svg><span data-nz="'+key+'">'+TEXT.en[key]+'</span></a>';
+ header.querySelector('#authOpen').insertAdjacentHTML('beforebegin',
+  deskLink('/categories.html','categories','<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>')+
+  deskLink('/orders.html','myOrders','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>')+
+  (token?deskLink('/account.html','account','<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'):''));
 
  const button=header.querySelector('#guestLanguageButton'),menu=header.querySelector('#guestLanguageMenu');
  button.addEventListener('click',()=>{menu.hidden=!menu.hidden;});

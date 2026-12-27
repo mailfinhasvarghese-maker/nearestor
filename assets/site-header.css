@@ -102,7 +102,7 @@ body.nz-shell{display:block!important;padding:0!important;margin:0!important;min
 .nz-footer .brand{display:flex!important;align-items:center!important;gap:7px!important;margin:0!important;color:#173c69!important;font-size:18px!important;font-weight:850!important;text-decoration:none!important}
 .nz-footer .brand-mark{width:28px!important;height:28px!important}
 .nz-bottom{display:none}
-@media(max-width:700px){
+@media(max-width:900px){
  body.nz-shell{padding-bottom:calc(68px + env(safe-area-inset-bottom))!important}
  .nz-bottom{position:fixed;left:0;right:0;bottom:0;z-index:90;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e5eaf0;box-shadow:0 -5px 22px rgba(41,35,51,.09)}
  .nz-bottom a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border-radius:12px;color:#64748b;font-size:11px;font-weight:700;text-decoration:none}
@@ -173,4 +173,20 @@ header.nav :focus-visible{outline:3px solid #20b486!important;outline-offset:2px
  header.nav>.nav-inner,header.nav.is-scrolled>.nav-inner{grid-template-columns:max-content minmax(120px,1fr) max-content max-content!important}
  header.nav .nav-inner>#searchLocallyBtn{width:auto!important;min-width:0!important;flex:0 0 auto!important;gap:6px!important;padding:0 12px!important;font-size:12px!important;white-space:nowrap!important}
  header.nav .nav-inner>#searchLocallyBtn span{display:inline!important;font-size:12px!important}
+}
+
+/* Categories, My Orders and Account: header on desktop, bottom bar on phones and tablets. */
+header.nav .nz-desk{display:none}
+@media(min-width:901px){
+ header.nav .links .nz-desk{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 10px;border-radius:11px;background:#2a5286;color:#fff;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}
+ header.nav .nz-desk svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+}
+@media(min-width:901px) and (max-width:1120px){
+ header.nav .links .nz-desk{flex-direction:column;justify-content:center;gap:2px;padding:3px 6px;font-size:10px}
+ header.nav>.nav-inner{gap:8px!important}
+ header.nav .links{gap:5px!important}
+ header.nav .brand-wordmark{display:none!important}
+}
+@media(min-width:901px) and (max-width:1000px){
+ header.nav>.nav-inner,header.nav.is-scrolled>.nav-inner{grid-template-columns:max-content minmax(70px,1fr) max-content max-content!important;width:calc(100% - 20px)!important}
 }
