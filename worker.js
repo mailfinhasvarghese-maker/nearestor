@@ -584,6 +584,12 @@ export default {
         if(id){
           const updated=await env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address_line=?,building=?,floor=?,unit=?,locality=?,landmark=?,latitude=?,longitude=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND account_id=?").bind(label,name,phone,address,building||null,floor||null,unit||null,locality,landmark||null,lat,lng,id,account.id).run();
           if(!updated.meta?.changes)return respond({error:"Saved address not found."},404);
+          if(body.is_default){
+            await env.DB.batch([
+              env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE account_id=?").bind(account.id),
+              env.DB.prepare("UPDATE customer_addresses SET is_default=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND account_id=?").bind(id,account.id)
+            ]);
+          }
           return respond({ok:true,id,message:"Address updated."});
         }
         const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_addresses WHERE account_id=?").bind(account.id).first();
