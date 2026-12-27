@@ -2297,6 +2297,40 @@ export default {
         await env.DB.prepare("INSERT INTO delivery_partner_store_payout_rates (partner_id,payout_inr,active,updated_by_account_id,updated_at) VALUES (?,?,1,?,CURRENT_TIMESTAMP) ON CONFLICT(partner_id) DO UPDATE SET payout_inr=excluded.payout_inr,active=1,updated_by_account_id=excluded.updated_by_account_id,updated_at=CURRENT_TIMESTAMP").bind(access.membership.partner_id,amount,access.account.id).run();
         return respond({ok:true,payout_inr:amount,message:"Store-delivery team payout rate saved. New settlements will use this rate."});
       }
+      if (path === "/api/delivery/store-payout-rate" && request.method === "GET") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        const rate=await env.DB.prepare("SELECT payout_inr,active,updated_at FROM delivery_partner_store_payout_rates WHERE partner_id=?").bind(access.membership.partner_id).first();
+        return respond({payout_rate:rate||null});
+      }
+      if (path === "/api/store/settlements" && request.method === "GET") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
+        const rows=await env.DB.prepare("SELECT s.*,r.status AS delivery_status FROM delivery_settlements s JOIN delivery_requests r ON r.id=s.delivery_request_id WHERE s.store_id=? ORDER BY s.created_at DESC LIMIT 200").bind(store.id).all();
+        return respond({settlements:rows.results||[]});
+      }
+      if (path === "/api/delivery/settlements/collect-delivery-fee" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const membership=await env.DB.prepare("SELECT partner_id FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
+        if(!membership)return respond({error:"Active delivery-person access required."},403);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status='collected',delivery_fee_collected_by=?,delivery_fee_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND delivery_fee_status='pending'").bind(account.id,id,membership.partner_id,account.id).run();
+        if(!r.meta.changes)return respond({error:"Delivery fee is not assigned to you or has already been recorded."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'delivery_fee_collected', (SELECT delivery_fee_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded delivery-fee collection.')").bind(id,account.id,id).run();
+        return respond({ok:true,message:"Delivery-fee collection recorded."});
+      }
+      if (path === "/api/delivery/settlements/partner-settle" && request.method === "POST") {
+        const access=await getDeliveryMembership(request,env.DB);
+        if(access.error)return respond({error:access.error},access.status);
+        if(!["owner","manager"].includes(access.membership.role))return respond({error:"Only a partner owner or manager can record partner settlement."},403);
+        const body=await request.json(),id=Number(body.settlement_id);
+        if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET partner_settled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND partner_settled_at IS NULL AND delivery_fee_status='collected'").bind(id,access.membership.partner_id).run();
+        if(!r.meta.changes)return respond({error:"This settlement is not ready for partner settlement."},409);
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'partner_settled', (SELECT delivery_partner_due_inr FROM delivery_settlements WHERE id=?), 'Partner settlement recorded.')").bind(id,access.account.id,id).run();
+        return respond({ok:true,message:"Partner settlement recorded."});
+      }
       // Partner, delivery-person and super-admin settlement views share the same immutable ledger.
       if (path === "/api/delivery/settlements" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
