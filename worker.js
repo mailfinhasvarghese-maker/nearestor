@@ -1749,6 +1749,43 @@ export default {
         const accountPassword = String(body.password || "");
         const providerLanguage = ["en","ml","hi"].includes(String(body.language||"")) ? String(body.language) : "en";
         const signedInAccount = await getAccount(request, env.DB);
+        if (String(body.registration_type || "") === "store") {
+          const email = String(body.email || "").trim().toLowerCase().slice(0,200);
+          const password = String(body.password || "");
+          const storeName = String(body.store_name || body.business_name || "").trim().slice(0,160);
+          const contactName = String(body.contact_name || "").trim().slice(0,100);
+          const phone = String(body.phone || "").trim().slice(0,60);
+          const district = String(body.district || "").trim().slice(0,100);
+          const address = String(body.address || "").trim().slice(0,300);
+          const town = String(body.town || "").trim().slice(0,120);
+          const lat = body.latitude == null ? null : Number(body.latitude);
+          const lng = body.longitude == null ? null : Number(body.longitude);
+          const language = ["en","ml","hi"].includes(String(body.language || "")) ? String(body.language) : "en";
+          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({error:"Enter a valid account email address."},400);
+          if (!storeName || !contactName || !phone || !district || !address) return respond({error:"Store name, contact name, phone, district and selected address are required."},400);
+          if (signedInAccount) {
+            if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
+            if (signedInAccount.email.toLowerCase() !== email) return respond({error:"Use the same email address as your signed-in account."},400);
+            const exists = await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(signedInAccount.id).first();
+            if (exists) return respond({error:"A store is already linked to this account."},409);
+          } else {
+            if (password.length < 10 || password.length > 200) return respond({error:"A password of at least 10 characters is required."},400);
+            if (await env.DB.prepare("SELECT id FROM user_accounts WHERE email=?").bind(email).first()) return respond({error:"An account with this email already exists. Sign in first to register the store."},409);
+          }
+          let accountId, sessionToken;
+          if (signedInAccount) {
+            accountId = signedInAccount.id;
+            sessionToken = request.headers.get("Authorization").slice(7).trim();
+          } else {
+            const salt = randomToken();
+            const passwordDigest = await derivePassword(password, salt);
+            const accountResult = await env.DB.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?, 'customer', ?)").bind(email,contactName,salt,passwordDigest,language).run();
+            accountId = accountResult.meta.last_row_id;
+            sessionToken = await issueSession(accountId, env.DB);
+          }
+          const storeResult = await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?, 'pending')").bind(accountId,storeName,contactName,phone,address,district,town,Number.isFinite(lat)&&lat>=-90&&lat<=90?lat:null,Number.isFinite(lng)&&lng>=-180&&lng<=180?lng:null).run();
+          return respond({ok:true,message:"Shop or restaurant registration submitted for review.",store_id:storeResult.meta.last_row_id,status:"pending",token:sessionToken,account:{id:accountId,email,display_name:contactName,language,role:signedInAccount?.role||"customer"}},201);
+        }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) {
           return respond({error:"Enter a valid account email address."},400);
         }
