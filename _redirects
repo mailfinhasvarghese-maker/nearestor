@@ -26,3 +26,5 @@
 /store/login/ /store-login.html 200
 /store/dashboard /store-dashboard.html 200
 /store/dashboard/ /store-dashboard.html 200
+/admin/stores /admin-stores.html 200
+/admin/stores/ /admin-stores.html 200
