@@ -1762,7 +1762,8 @@ export default {
           const lng = body.longitude == null ? null : Number(body.longitude);
           const language = ["en","ml","hi"].includes(String(body.language || "")) ? String(body.language) : "en";
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({error:"Enter a valid account email address."},400);
-          if (!storeName || !contactName || !phone || !district || !address) return respond({error:"Store name, contact name, phone, district and selected address are required."},400);
+          const storeCategory = String(body.store_category || "").trim().slice(0,80);
+          if (!storeName || !contactName || !phone || !district || !address || !storeCategory) return respond({error:"Store name, contact name, phone, shop category, district and selected address are required."},400);
           if (signedInAccount) {
             if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
             if (signedInAccount.email.toLowerCase() !== email) return respond({error:"Use the same email address as your signed-in account."},400);
@@ -1783,7 +1784,7 @@ export default {
             accountId = accountResult.meta.last_row_id;
             sessionToken = await issueSession(accountId, env.DB);
           }
-          const storeResult = await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?, 'pending')").bind(accountId,storeName,contactName,phone,address,district,town,Number.isFinite(lat)&&lat>=-90&&lat<=90?lat:null,Number.isFinite(lng)&&lng>=-180&&lng<=180?lng:null).run();
+          const storeResult = await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,business_category,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?,?, 'pending')").bind(accountId,storeName,contactName,phone,String(body.store_category||"").trim().slice(0,80),address,district,town,Number.isFinite(lat)&&lat>=-90&&lat<=90?lat:null,Number.isFinite(lng)&&lng>=-180&&lng<=180?lng:null).run();
           return respond({ok:true,message:"Shop or restaurant registration submitted for review.",store_id:storeResult.meta.last_row_id,status:"pending",token:sessionToken,account:{id:accountId,email,display_name:contactName,language,role:signedInAccount?.role||"customer"}},201);
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) {
