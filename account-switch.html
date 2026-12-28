@@ -20,8 +20,26 @@ document.getElementById("signOut").addEventListener("click",async()=>{try{await 
   const data=await response.json();if(!response.ok)throw Error(data.error||"Could not load your account types.");
   document.getElementById("identity").textContent="Signed in as "+(data.account?.display_name||data.account?.email||"your Nearestor account")+" · "+(data.account?.email||"")+" . Choose where you want to go.";
   const items=data.profiles||[];
-  profiles.innerHTML=items.map(p=>'<a class="profile" href="'+String(p.url).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"><strong>'+String(p.label).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))+'</strong><span>Open this workspace</span></a>').join("");
-  status.textContent=items.length?"Your marketplace profiles are ready.":"No linked account types were found.";
+  const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const renderProfiles=()=>{
+   profiles.innerHTML=items.map(p=>'<a class="profile" href="'+escapeHtml(p.url)+'"><strong>'+escapeHtml(p.label)+'</strong><span>Open this workspace</span></a>').join("");
+   status.textContent=items.length?"Choose the Nearestor account type you want to use.":"No linked account types were found.";
+  };
+  if(data.legal_acceptance_required){
+   const role=data.legal_role==="delivery_person"?"delivery_person":"delivery_partner";
+   const roleName=role==="delivery_person"?"Delivery Person Agreement":"Delivery Partner Agreement";
+   status.innerHTML='<strong>One more step: review delivery policies</strong><p class="muted">Before opening your delivery workspace, read and accept the <a href="/legal.html#terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>, <a href="/legal.html#privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/legal.html#'+role.replace("_","-")+'" target="_blank" rel="noopener">'+roleName+'</a>.</p><label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0"><input id="acceptPolicies" type="checkbox" style="width:18px;height:18px;margin-top:2px"><span>I have read and agree to these policies.</span></label><button id="acceptContinue" type="button">Accept and continue</button>';
+   document.getElementById("acceptContinue").addEventListener("click",async()=>{
+    const button=document.getElementById("acceptContinue");
+    if(!document.getElementById("acceptPolicies").checked){status.insertAdjacentHTML("beforeend",'<p style="color:#a32626">Please confirm your acceptance to continue.</p>');return;}
+    button.disabled=true;button.textContent="Saving acceptance…";
+    try{
+     const accepted=await fetch(API+"/api/legal/accept",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({role,policies:["terms","privacy",role]})});
+     const result=await accepted.json();if(!accepted.ok)throw Error(result.error||"Could not record policy acceptance.");
+     location.reload();
+    }catch(error){status.textContent=error.message;button.disabled=false;button.textContent="Accept and continue";}
+   });
+  }else renderProfiles();
  }catch(error){status.textContent=error.message;if(/sign in/i.test(error.message))setTimeout(()=>location.replace("/"),900);}
 })();
 </script>
