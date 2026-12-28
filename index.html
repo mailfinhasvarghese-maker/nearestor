@@ -1296,6 +1296,10 @@ body:not(.category-results-page) #providers{display:none!important}
 .account-modal .account-action.primary:hover{background:#102e52;border-color:#102e52}
 .account-modal .account-empty{margin:0!important;padding:11px 13px;border-radius:10px;background:#f7f9fb;color:#718093!important;font-size:12px!important}
 .account-modal .account-workspaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.account-modal .account-switcher-controls{display:flex;align-items:center;gap:10px;margin-top:12px}
+.account-modal .account-switcher-controls select{flex:1;min-width:0;min-height:42px;padding:9px 12px;border:1px solid #d8e2e9;border-radius:9px;background:#fff;color:#19324d;font:inherit;font-size:12px}
+.account-modal .account-switcher-controls .account-action{white-space:nowrap}
+@media(max-width:640px){.account-modal .account-switcher-controls{align-items:stretch;flex-direction:column}.account-modal .account-switcher-controls .account-action{width:100%}}
 .account-modal .account-workspace{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:13px;border:1px solid #e3eaf0;border-radius:12px;background:#fbfcfd;color:#19324d;text-decoration:none}
 .account-modal .account-workspace:hover{border-color:#b9d1df;background:#f3f8fa}
 .account-modal .account-workspace strong{display:block;overflow-wrap:anywhere;font-size:12px;line-height:1.45}
@@ -2416,11 +2420,14 @@ async function openAccount(){
     const profileResponse=await fetch('https://api.nearestor.com/api/account/profiles',{headers:authHeaders()});
     const profileData=await profileResponse.json();if(!profileResponse.ok)throw Error(profileData.error||'Could not load account types.');
     const profiles=profileData.profiles||[];
-    const workspaceProfiles=profiles.filter(profile=>profile.type!=='customer');
-    if(currentAccount.role==='provider'&&!workspaceProfiles.some(profile=>profile.type==='provider'))workspaceProfiles.unshift({type:'provider',label:'Service Provider',url:'/provider-dashboard.html'});
-    if(workspaceProfiles.length){
-      const workspaceCards=workspaceProfiles.map(profile=>'<a class="account-workspace" href="'+esc(profile.url)+'"><strong>'+esc(profile.label)+'</strong><span>Open →</span></a>').join('');
-      $('accountContent').insertAdjacentHTML('afterbegin','<section class="account-section"><h3>Your workspaces</h3><p>Open a Nearestor workspace connected to this account.</p><div class="account-workspaces">'+workspaceCards+'</div></section>');
+    if(profiles.length>1){
+      const options=profiles.map((profile,index)=>'<option value="'+index+'">'+esc(profile.label)+'</option>').join('');
+      const switcher='<section class="account-section account-switcher"><h3>Switch account</h3><p>Choose the account type you want to use.</p><div class="account-switcher-controls"><select id="accountProfileSelect" aria-label="Choose account type">'+options+'</select><button type="button" class="account-action primary" id="accountProfileSwitch">Switch account <span aria-hidden="true">→</span></button></div></section>';
+      $('accountContent').insertAdjacentHTML('afterbegin',switcher);
+      $('accountProfileSwitch').addEventListener('click',function(){
+        const selectedProfile=profiles[Number($('accountProfileSelect').value)];
+        if(selectedProfile?.url)location.href=selectedProfile.url;
+      });
     }
   }catch(e){$('accountContent').textContent=e.message;}
 }
