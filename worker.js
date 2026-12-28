@@ -1354,6 +1354,7 @@ export default {
           const businessId=Number(body.pickup_business_id);
           if(!Number.isInteger(businessId)||businessId<1)return respond({error:"Choose a registered shop or restaurant for pickup."},400);
           businessPickup=await env.DB.prepare("SELECT id,store_name AS name,address,town,district,latitude,longitude FROM store_profiles WHERE id=? AND status='active' AND address IS NOT NULL AND TRIM(address)<>'' AND latitude IS NOT NULL AND longitude IS NOT NULL").bind(businessId).first();
+          if(!businessPickup)businessPickup=await env.DB.prepare("SELECT p.id,p.business_name AS name,p.address,p.town,p.district,p.latitude,p.longitude FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.status='active' AND c.parent_id IS NULL AND c.slug='shops-restaurants' AND p.address IS NOT NULL AND TRIM(p.address)<>'' AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL").bind(businessId).first();
           if(!businessPickup)return respond({error:"This shop is not approved or its pickup address and map location are incomplete."},409);
           body.pickup_address=[businessPickup.name,businessPickup.address,businessPickup.town,businessPickup.district].filter(Boolean).join(", ");
           body.pickup_building=businessPickup.name;body.pickup_locality=businessPickup.town||businessPickup.district||"Business pickup";
