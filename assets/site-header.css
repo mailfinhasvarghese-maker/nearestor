@@ -194,3 +194,5 @@ header.nav .nz-desk{display:none}
 /* Search box: one clean ring around the whole box instead of a square around the text field. */
 header.nav .header-search input:focus,header.nav .header-search input:focus-visible{outline:0!important;border:0!important;box-shadow:none!important}
 header.nav .header-search:focus-within{box-shadow:0 0 0 3px rgba(32,180,134,.55)!important}
+
+.nz-footer .nz-legal a{color:#176b4d;font-weight:700;text-decoration:none}
