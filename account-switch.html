@@ -9,7 +9,7 @@ main{padding:30px 0}.muted{color:var(--muted);font-size:13px}.profiles{display:g
 button{border:1px solid var(--line);background:white;border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer}
 </style><link rel="stylesheet" href="/assets/site-header.css?v=14"><link rel="stylesheet" href="/assets/portal.css?v=1">
 </head><body><script src="/assets/site-header.js?v=9"></script><header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="brand">Nearestor · Marketplace accounts</div><button id="signOut">Sign out</button></div></header>
-<main class="wrap"><h1>Choose your marketplace profile</h1><p class="muted" id="identity">Loading your linked account types…</p><div id="status" class="status">Loading…</div><div id="profiles" class="profiles"></div></main>
+<main class="wrap"><h1>Choose your Nearestor account</h1><p class="muted" id="identity">Loading your linked account types…</p><div id="status" class="status">Loading…</div><div id="profiles" class="profiles"></div></main>
 <script>
 const API="https://api.nearestor.com",token=localStorage.getItem("nattukaar_token")||"",status=document.getElementById("status"),profiles=document.getElementById("profiles");
 if(!token){location.replace("/provider/login.html");}
@@ -36,7 +36,7 @@ document.getElementById("signOut").addEventListener("click",async()=>{try{await 
     try{
      const accepted=await fetch(API+"/api/legal/accept",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({role,policies:["terms","privacy",role]})});
      const result=await accepted.json();if(!accepted.ok)throw Error(result.error||"Could not record policy acceptance.");
-     location.reload();
+     status.textContent="Your delivery policies have been accepted. Choose your delivery workspace below.";renderProfiles();
     }catch(error){status.textContent=error.message;button.disabled=false;button.textContent="Accept and continue";}
    });
   }else renderProfiles();
