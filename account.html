@@ -20,7 +20,7 @@
 </main>
 <nav class="bottom"><a href="/">⌂<span>Home</span></a><a href="/categories.html">▦<span>Categories</span></a><a href="/account.html" class="active">◉<span>Account</span></a><a href="/orders.html">▤<span>Orders</span></a></nav>
 <script>
-const API='https://api.nearestor.com',token=localStorage.getItem('nattukaar_token')||'',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'};
+const API='https://api.nearestor.com',token=localStorage.getItem('nattukaar_token')||localStorage.getItem('nearestor_delivery_token')||'',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'};
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function msg(id,text,error=false){$(id).textContent=text;$(id).className='message'+(error?' error':'')}
 async function api(path,options={}){const r=await fetch(API+path,{...options,headers:{...headers,...(options.headers||{})}});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed.');return d}
