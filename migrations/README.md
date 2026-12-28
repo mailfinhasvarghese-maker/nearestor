@@ -120,3 +120,13 @@ sessions and signs the user in with a new session.
   migration before marking its full state reconciled.
 
 - `0011_store_business_category.sql` adds the required business category field to store profiles for unified shop/restaurant registration. It is additive and does not alter existing records.
+
+- `0012_legal_acceptances.sql` adds an append-only, versioned legal-consent
+  ledger linked to `user_accounts`. It records policy key/version, account
+  role, acceptance timestamp, request IP and user-agent metadata. It is additive
+  and does not rewrite or delete existing account data. The Worker changes in
+  the legal-acceptance feature require this table. **It has not been applied to
+  production.** Because production migration history remains unreconciled, do
+  not run the generic Wrangler migration runner. Review and apply this SQL
+  manually to the production D1 database after taking a verified backup, then
+  verify the table and indexes before deploying the Worker code.

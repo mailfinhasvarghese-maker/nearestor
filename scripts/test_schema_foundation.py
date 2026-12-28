@@ -30,6 +30,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "0008_customer_account_addresses.sql",
             "0009_store_provider_marketplace.sql",
             "0010_store_delivery_settlements.sql",
+            "0012_legal_acceptances.sql",
         ):
             cls.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -41,6 +42,7 @@ class SchemaFoundationTests(unittest.TestCase):
         expected_tables = {
             "business_profiles", "business_branches",
             "business_profile_members", "category_translations",
+            "legal_acceptances",
             "category_aliases", "password_reset_tokens",
             "delivery_person_presence", "delivery_person_ratings",
             "delivery_dispatch_attempts", "delivery_partner_dispatch_settings",
@@ -64,6 +66,7 @@ class SchemaFoundationTests(unittest.TestCase):
             "idx_store_reviews_store", "idx_delivery_settlements_store",
             "idx_delivery_settlements_partner", "idx_delivery_settlements_person",
             "idx_delivery_settlement_events",
+            "idx_legal_acceptances_account_version", "idx_legal_acceptances_policy_version",
         }
         rows = self.db.execute(
             "SELECT name, type FROM sqlite_master WHERE type IN ('table','index')"
@@ -477,6 +480,41 @@ class SchemaFoundationTests(unittest.TestCase):
             "settlement_status", "delivery_person_paid_at",
         } <= settlement_columns)
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_legal_acceptances_are_account_scoped_versioned_and_idempotent(self):
+        db = self.db
+        db.execute(
+            "INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role) VALUES ('legal-qa@example.invalid','Legal QA','s','h','customer')"
+        )
+        account_id = db.execute(
+            "SELECT id FROM user_accounts WHERE email='legal-qa@example.invalid'"
+        ).fetchone()[0]
+        insert = """INSERT INTO legal_acceptances
+            (account_id,policy_key,policy_version,account_role,ip_address,user_agent)
+            VALUES (?, 'terms', '2026-12-28', 'customer', '127.0.0.1', 'QA')
+            ON CONFLICT(account_id,policy_key,policy_version) DO NOTHING"""
+        db.execute(insert, (account_id,))
+        db.execute(insert, (account_id,))
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM legal_acceptances WHERE account_id=?", (account_id,)).fetchone()[0],
+            1,
+        )
+        db.execute(
+            """INSERT INTO legal_acceptances
+               (account_id,policy_key,policy_version,account_role)
+               VALUES (?, 'terms', '2027-01-01', 'customer')""",
+            (account_id,),
+        )
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM legal_acceptances WHERE account_id=? AND policy_key='terms'", (account_id,)).fetchone()[0],
+            2,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                """INSERT INTO legal_acceptances
+                   (account_id,policy_key,policy_version,account_role)
+                   VALUES (999999, 'terms', '2026-12-28', 'customer')"""
+            )
 
     def test_worker_has_no_request_time_schema_bootstrap(self):
         worker = (ROOT / "worker.js").read_text(encoding="utf-8")
