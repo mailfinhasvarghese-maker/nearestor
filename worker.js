@@ -197,8 +197,14 @@ function missingSubmittedLegalPolicies(role, submitted, extras=[]) {
   const accepted = new Set(Array.isArray(submitted) ? submitted.map(x=>String(x)) : []);
   return requiredLegalPolicies(role,extras).filter(key=>!accepted.has(key));
 }
+async function legalAcceptanceStorageReady(db) {
+  try { await db.prepare("SELECT 1 FROM legal_acceptances LIMIT 1").first(); return true; }
+  catch (_) { return false; }
+}
 async function missingRecordedLegalPolicies(db, accountId, role, extras=[]) {
-  const rows=await db.prepare("SELECT policy_key FROM legal_acceptances WHERE account_id=? AND policy_version=?").bind(accountId,LEGAL_POLICY_VERSION).all();
+  let rows;
+  try { rows=await db.prepare("SELECT policy_key FROM legal_acceptances WHERE account_id=? AND policy_version=?").bind(accountId,LEGAL_POLICY_VERSION).all(); }
+  catch (_) { return []; } // Keep existing accounts and delivery workspaces available until the additive migration is applied.
   const accepted=new Set((rows.results||[]).map(row=>row.policy_key));
   return requiredLegalPolicies(role,extras).filter(key=>!accepted.has(key));
 }
@@ -348,6 +354,7 @@ async function socialSignIn(provider, idToken, db, env, legalAcceptance, request
         await db.prepare("DELETE FROM user_sessions WHERE account_id=?").bind(accountId).run();
       }
     } else {
+      if(!(await legalAcceptanceStorageReady(db)))throw new Error("Legal consent storage is not yet configured. Please try again shortly.");
       const salt=randomToken(), digest=await derivePassword(randomToken(),salt);
       const name=identity.name || identity.email.split("@")[0].slice(0,100) || "Nearestor user";
       const inserted=await db.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?,'customer','en')").bind(identity.email,name,salt,digest).run();
@@ -461,6 +468,7 @@ export default {
       if (path === "/api/auth/register" && request.method === "POST") {
         if (await rateLimited(env.DB, "register:" + ip, 10, 3600)) return respond({error:"Too many sign-up attempts. Please try again later."},429);
         const body = await request.json();
+        if(!(await legalAcceptanceStorageReady(env.DB)))return respond({error:"Legal consent storage is not yet configured. Please try again shortly."},503);
         if(missingSubmittedLegalPolicies("customer",body.legal_acceptance?.policies).length)return respond({error:"Please accept the Terms & Conditions, Privacy Policy and Customer Policy before creating your account."},400);
         const email = String(body.email || "").trim().toLowerCase();
         const displayName = String(body.display_name || "").trim().slice(0,100);
@@ -1790,6 +1798,7 @@ export default {
       ) {
         if (await rateLimited(env.DB, "provider-register:" + ip, 10, 3600)) return respond({error:"Too many registration attempts. Please try again later."},429);
         const body = await request.json();
+        if(!(await legalAcceptanceStorageReady(env.DB)))return respond({error:"Legal consent storage is not yet configured. Please try again shortly."},503);
 
         const accountEmail = String(body.email || "").trim().toLowerCase().slice(0,200);
         const submittedLegalPolicies=body.legal_acceptance?.policies;
