@@ -1822,7 +1822,7 @@ function renderMap(){
   providerMarkers.addLayer(L.marker([lat,lng],{icon:pin,title:store.store_name||"Local shop"}).bindPopup(popup));
  });
  if(customerLocation){providerMarkers.addLayer(L.circleMarker([customerLocation.lat,customerLocation.lng],{radius:8,color:"#173C69",fillColor:"#32a66b",fillOpacity:.9}).bindPopup("Your current location"));}
- if(!localSearchActive){if(located.length&&customerLocation){providerMap.fitBounds([[customerLocation.lat,customerLocation.lng],...located.map(p=>[p.latitude,p.longitude])],{padding:[25,25],maxZoom:13});}
+ if(!localSearchActive){if((located.length||visibleStores.length)&&customerLocation){providerMap.fitBounds([[customerLocation.lat,customerLocation.lng],...located.map(p=>[p.latitude,p.longitude]),...visibleStores.map(store=>[Number(store.latitude),Number(store.longitude)])],{padding:[25,25],maxZoom:13});}
  else if(located.length||visibleStores.length){const bounds=[...located.map(p=>[p.latitude,p.longitude]),...visibleStores.map(store=>[Number(store.latitude),Number(store.longitude)])];providerMap.fitBounds(bounds,{padding:[25,25],maxZoom:12});}
  else{providerMap.setView(customerLocation?[customerLocation.lat,customerLocation.lng]:[10.35,76.25],customerLocation?11:7);}}
  const count=$("mapProviderCount"),cards=$("mapProviderCards");
@@ -1849,6 +1849,7 @@ function renderMap(){
      }
      info.appendChild(actions);card.append(avatar,info);cards.appendChild(card);
    });
+   visibleStores.slice(0,8).forEach(store=>{const card=document.createElement("article");card.className="map-provider-card";const avatar=document.createElement("div");avatar.className="map-provider-avatar";avatar.textContent="🏬";const info=document.createElement("div");info.className="map-provider-info";const name=document.createElement("div");name.className="map-provider-name";name.textContent=store.store_name||"Local shop";const service=document.createElement("div");service.className="map-provider-service";service.textContent="Shop & Restaurant";const location=document.createElement("div");location.className="map-provider-location";location.textContent=[store.town,store.district].filter(Boolean).join(", ");const actions=document.createElement("div");actions.className="map-provider-actions";const link=document.createElement("a");link.href="/stores/?store_id="+encodeURIComponent(store.id);link.textContent="Explore shop";actions.appendChild(link);info.append(name,service,location,actions);card.append(avatar,info);cards.appendChild(card);});
    if(matching.length>shown.length){const more=document.createElement("div");more.className="map-empty";more.textContent="Showing "+shown.length+" of "+matching.length+" matching providers. See the full provider list below.";cards.appendChild(more);}
  }
  const status=$("mapStatus");
