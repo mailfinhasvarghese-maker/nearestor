@@ -1913,7 +1913,6 @@ export default {
           )
           .run();
 
-        await saveLegalAcceptances(env.DB,accountId,"provider",submittedLegalPolicies,request,providerExtras);
         const providerId = result.meta.last_row_id;
         let accountId, token;
         if (signedInAccount) {
@@ -1927,6 +1926,7 @@ export default {
           accountId = accountResult.meta.last_row_id;
           token = await issueSession(accountId, env.DB);
         }
+        await saveLegalAcceptances(env.DB,accountId,"provider",submittedLegalPolicies,request,providerExtras);
         return respond({
           ok: true,
           message: "Provider registration submitted for review. Your existing account is now linked to a provider profile.",
