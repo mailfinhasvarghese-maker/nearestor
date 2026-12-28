@@ -2944,6 +2944,19 @@ if(isOtherShopsRoute){
   })();
  }
 }
+async function loadCategoryStoreDiscovery(){
+ const status=$('categoryStoresStatus'),grid=$('categoryStoreGrid');
+ if(!status||!grid)return;
+ try{
+  const response=await fetch('https://api.nearestor.com/api/stores',{cache:'no-store'});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'Store listing request failed');
+  const stores=Array.isArray(result.stores)?result.stores:[];
+  grid.innerHTML=stores.map(store=>'<article class="store-discovery-card"><h3>'+esc(store.store_name||'Local store')+'</h3><p>'+esc([store.town,store.district].filter(Boolean).join(', '))+'</p><p>'+esc(store.address||'')+'</p><a class="store-card-link" href="/stores/?store_id='+encodeURIComponent(store.id)+'">Explore store</a></article>').join('');
+  status.textContent=stores.length?stores.length+' approved shop(s) found.':'No active approved shops are listed yet.';
+ }catch(error){status.textContent='Unable to load approved shops: '+error.message;}
+}
+loadCategoryStoreDiscovery();
 refreshAccount().then(()=>{const hasReturn=!!new URLSearchParams(location.search).get('return_to');if(hasReturn){if(currentAccount&&['admin','staff'].includes(currentAccount.role))return;if(currentAccount)completeAuthReturn();else openAuth('login');}});
 initProviderMap();
 // Provider listings must load independently of the category-management API.
