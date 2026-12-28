@@ -188,6 +188,27 @@ async function calculateDeliveryQuotes(env, body) {
   }
   return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
+const LEGAL_POLICY_VERSION = "2026-12-28";
+function requiredLegalPolicies(role, extras=[]) {
+  const rolePolicy = role === "provider" ? "provider" : role === "delivery_partner" ? "delivery_partner" : role === "delivery_person" ? "delivery_person" : "customer";
+  return [...new Set(["terms","privacy",rolePolicy,...extras])];
+}
+function missingSubmittedLegalPolicies(role, submitted, extras=[]) {
+  const accepted = new Set(Array.isArray(submitted) ? submitted.map(x=>String(x)) : []);
+  return requiredLegalPolicies(role,extras).filter(key=>!accepted.has(key));
+}
+async function missingRecordedLegalPolicies(db, accountId, role, extras=[]) {
+  const rows=await db.prepare("SELECT policy_key FROM legal_acceptances WHERE account_id=? AND policy_version=?").bind(accountId,LEGAL_POLICY_VERSION).all();
+  const accepted=new Set((rows.results||[]).map(row=>row.policy_key));
+  return requiredLegalPolicies(role,extras).filter(key=>!accepted.has(key));
+}
+async function saveLegalAcceptances(db, accountId, role, submitted, request, extras=[]) {
+  if(missingSubmittedLegalPolicies(role,submitted,extras).length)throw new Error("Please accept the Terms, Privacy Policy and applicable role agreement before continuing.");
+  const ip=String(request.headers.get("CF-Connecting-IP")||"").slice(0,100)||null;
+  const ua=String(request.headers.get("User-Agent")||"").slice(0,500)||null;
+  await db.batch(requiredLegalPolicies(role,extras).map(key=>db.prepare("INSERT INTO legal_acceptances (account_id,policy_key,policy_version,account_role,ip_address,user_agent) VALUES (?,?,?,?,?,?) ON CONFLICT(account_id,policy_key,policy_version) DO NOTHING").bind(accountId,key,LEGAL_POLICY_VERSION,role,ip,ua)));
+}
+
 async function getAccount(request, db) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -249,6 +270,9 @@ async function getDeliveryMembership(request, db) {
   const membership = await db.prepare("SELECT u.partner_id,u.account_id,u.role,u.status,p.company_name,p.status AS partner_status FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' LIMIT 1").bind(account.id).first();
   if (!membership) return { error: "This account is not assigned to a delivery partner.", status: 403 };
   if (membership.partner_status !== "active") return { error: "This delivery partner account is not active.", status: 403 };
+  const legalRole=membership.role==="delivery_person"?"delivery_person":"delivery_partner";
+  const missing=await missingRecordedLegalPolicies(db,account.id,legalRole);
+  if(missing.length)return {error:"Please accept the current Nearestor Delivery policies before using this workspace.",status:428,legal_acceptance_required:true,legal_role:legalRole,required_policies:requiredLegalPolicies(legalRole)};
   return { account, membership };
 }
 async function issueSession(accountId, db) {
@@ -305,7 +329,7 @@ async function verifySocialIdentity(provider, idToken, env) {
   throw new Error("Unsupported sign-in provider.");
 }
 
-async function socialSignIn(provider, idToken, db, env) {
+async function socialSignIn(provider, idToken, db, env, legalAcceptance, request) {
   const identity=await verifySocialIdentity(provider,idToken,env);
   let account=await db.prepare("SELECT account_id FROM auth_identities WHERE provider=? AND provider_subject=?").bind(provider,identity.subject).first();
   let accountId=account?.account_id;
@@ -331,9 +355,11 @@ async function socialSignIn(provider, idToken, db, env) {
     }
     await db.prepare("INSERT INTO auth_identities (account_id,provider,provider_subject,email) VALUES (?,?,?,?)").bind(accountId,provider,identity.subject,identity.email).run();
   }
+  const profile=await db.prepare("SELECT id,email,display_name,language,role,provider_id FROM user_accounts WHERE id=?").bind(accountId).first();
+  const legalRole=profile?.role==="provider"?"provider":"customer";
+  if((await missingRecordedLegalPolicies(db,accountId,legalRole)).length)await saveLegalAcceptances(db,accountId,legalRole,legalAcceptance?.policies,request);
   const token=await issueSession(accountId,db);
-  const profile=await db.prepare("SELECT a.id,a.email,a.display_name,a.language,CASE WHEN sa.is_main_admin=1 THEN 'admin' WHEN sa.account_id IS NOT NULL THEN 'staff' ELSE a.role END AS role,a.provider_id,sa.job_role_id,COALESCE(jr.name,CASE WHEN sa.is_main_admin=1 THEN 'Main Admin' END) AS job_title,COALESCE(jr.permissions_json,CASE WHEN sa.is_main_admin=1 THEN '[' || char(34) || '*' || char(34) || ']' ELSE '[]' END) AS permissions_json,COALESCE(sa.is_main_admin,0) AS is_main_admin FROM user_accounts a LEFT JOIN staff_access sa ON sa.account_id=a.id LEFT JOIN job_roles jr ON jr.id=sa.job_role_id WHERE a.id=?").bind(accountId).first();
-  return {token,account:{id:profile.id,email:profile.email,display_name:profile.display_name,language:profile.language||"en",role:profile.role,provider_id:profile.provider_id,job_role_id:profile.job_role_id||null,job_title:profile.job_title||null,permissions_json:profile.permissions_json||"[]",is_main_admin:Number(profile.is_main_admin||0)===1}};
+  return {token,account:{id:profile.id,email:profile.email,display_name:profile.display_name,language:profile.language||"en",role:profile.role,provider_id:profile.provider_id}};
 }
 
 export default {
@@ -425,7 +451,7 @@ export default {
         const provider=path.endsWith("/google")?"google":"apple";
         const body=await request.json();
         try {
-          const result=await socialSignIn(provider,String(body.id_token||""),env.DB,env);
+          const result=await socialSignIn(provider,String(body.id_token||""),env.DB,env,body.legal_acceptance,request);
           return respond({ok:true,...result});
         } catch(error) {
           return respond({error:error.message||"Social sign-in failed."},401);
@@ -435,6 +461,7 @@ export default {
       if (path === "/api/auth/register" && request.method === "POST") {
         if (await rateLimited(env.DB, "register:" + ip, 10, 3600)) return respond({error:"Too many sign-up attempts. Please try again later."},429);
         const body = await request.json();
+        if(missingSubmittedLegalPolicies("customer",body.legal_acceptance?.policies).length)return respond({error:"Please accept the Terms & Conditions, Privacy Policy and Customer Policy before creating your account."},400);
         const email = String(body.email || "").trim().toLowerCase();
         const displayName = String(body.display_name || "").trim().slice(0,100);
         const password = String(body.password || "");
@@ -444,6 +471,7 @@ export default {
         const salt = randomToken();
         const passwordDigest = await derivePassword(password,salt);
         const result = await env.DB.prepare("INSERT INTO user_accounts (email,display_name,password_salt,password_hash,role,language) VALUES (?,?,?,?,'customer',?)").bind(email,displayName,salt,passwordDigest,language).run();
+        await saveLegalAcceptances(env.DB,result.meta.last_row_id,"customer",body.legal_acceptance?.policies,request);
         const token = await issueSession(result.meta.last_row_id,env.DB);
         return respond({ok:true,token,account:{id:result.meta.last_row_id,email,display_name:displayName,role:"customer",language}},201);
       }
@@ -509,6 +537,16 @@ export default {
         const account = await getAccount(request,env.DB);
         return account ? respond({account}) : respond({error:"Please sign in."},401);
       }
+      if (path === "/api/legal/accept" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);
+        if(!account)return respond({error:"Please sign in before accepting Nearestor policies."},401);
+        const body=await request.json();
+        const membership=await env.DB.prepare("SELECT u.role FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY u.id LIMIT 1").bind(account.id).first();
+        const role=membership?.role==="delivery_person"?"delivery_person":membership?"delivery_partner":account.provider_id?"provider":"customer";
+        if(missingSubmittedLegalPolicies(role,body.policies).length)return respond({error:"Please select every required policy acceptance before continuing."},400);
+        await saveLegalAcceptances(env.DB,account.id,role,body.policies,request);
+        return respond({ok:true,role,policy_version:LEGAL_POLICY_VERSION,message:"Your legal policy acceptance has been recorded."});
+      }
       if (path === "/api/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
@@ -530,7 +568,10 @@ export default {
           } else if(membership.role==="dispatcher")profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
         }
         if(!profiles.length)return respond({error:"This account has no active delivery access."},403);
-        return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name}});
+        const firstRole=memberships.results?.[0]?.role==="delivery_person"?"delivery_person":"delivery_partner";
+        const missing=await missingRecordedLegalPolicies(env.DB,account.id,firstRole);
+        if(missing.length)return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:true,legal_role:firstRole,required_policies:requiredLegalPolicies(firstRole),policy_version:LEGAL_POLICY_VERSION});
+        return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:false});
       }
       if (path === "/api/account/profile" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
@@ -1746,6 +1787,7 @@ export default {
         const body = await request.json();
 
         const accountEmail = String(body.email || "").trim().toLowerCase().slice(0,200);
+        const submittedLegalPolicies=body.legal_acceptance?.policies;
         const accountPassword = String(body.password || "");
         const providerLanguage = ["en","ml","hi"].includes(String(body.language||"")) ? String(body.language) : "en";
         const signedInAccount = await getAccount(request, env.DB);
@@ -1763,6 +1805,7 @@ export default {
           const language = ["en","ml","hi"].includes(String(body.language || "")) ? String(body.language) : "en";
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({error:"Enter a valid account email address."},400);
           const storeCategory = String(body.store_category || "").trim().slice(0,80);
+           if(missingSubmittedLegalPolicies("provider",submittedLegalPolicies).length)return respond({error:"Please accept the Terms, Privacy Policy and Provider Agreement before registering your store."},400);
           if (!storeName || !contactName || !phone || !district || !address || !storeCategory) return respond({error:"Store name, contact name, phone, shop category, district and selected address are required."},400);
           if (signedInAccount) {
             if (!["customer","provider"].includes(signedInAccount.role)) return respond({error:"This account cannot register a store."},403);
@@ -1784,7 +1827,8 @@ export default {
             accountId = accountResult.meta.last_row_id;
             sessionToken = await issueSession(accountId, env.DB);
           }
-          const storeResult = await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,business_category,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?,?, 'pending')").bind(accountId,storeName,contactName,phone,String(body.store_category||"").trim().slice(0,80),address,district,town,Number.isFinite(lat)&&lat>=-90&&lat<=90?lat:null,Number.isFinite(lng)&&lng>=-180&&lng<=180?lng:null).run();
+          await saveLegalAcceptances(env.DB,accountId,"provider",submittedLegalPolicies,request);
+           const storeResult = await env.DB.prepare("INSERT INTO store_profiles (account_id,store_name,contact_name,phone,business_category,address,district,town,latitude,longitude,status) VALUES (?,?,?,?,?,?,?,?,?,?, 'pending')").bind(accountId,storeName,contactName,phone,String(body.store_category||"").trim().slice(0,80),address,district,town,Number.isFinite(lat)&&lat>=-90&&lat<=90?lat:null,Number.isFinite(lng)&&lng>=-180&&lng<=180?lng:null).run();
           return respond({ok:true,message:"Shop or restaurant registration submitted for review.",store_id:storeResult.meta.last_row_id,status:"pending",token:sessionToken,account:{id:accountId,email,display_name:contactName,language,role:signedInAccount?.role||"customer"}},201);
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) {
@@ -1838,6 +1882,10 @@ export default {
         }
         if(!categoryId)return respond({error:"Choose a valid active main service category."},400);const subValue=String(body.subcategory||"").trim();const childCount=await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE parent_id=? AND active=1").bind(categoryId).first();if(Number(childCount?.total||0)>0&&!subValue)return respond({error:"Choose a service subcategory."},400);if(subValue){const sub=await env.DB.prepare("SELECT id,parent_id FROM categories WHERE active=1 AND (LOWER(slug)=LOWER(?) OR LOWER(name)=LOWER(?)) LIMIT 1").bind(subValue,subValue).first();if(!sub||Number(sub.parent_id)!==Number(categoryId))return respond({error:"Choose a subcategory that belongs to the selected main category."},400);subcategoryId=sub.id;}
 
+        const isDriverDirectoryListing=/taxi|transport|driver|auto|rickshaw|chauffeur/.test((String(submittedCategory||"")+" "+String(subValue||"")).toLowerCase());
+        const providerExtras=isDriverDirectoryListing?["driver_directory"]:[];
+        if(missingSubmittedLegalPolicies("provider",submittedLegalPolicies,providerExtras).length)return respond({error:isDriverDirectoryListing?"Please accept the Terms, Privacy, Provider Agreement and Driver Directory Terms before registering as a driver.":"Please accept the Terms, Privacy Policy and Provider Agreement before registering as a provider."},400);
+
         const insertSql =
           "INSERT INTO providers (" +
           "business_name, contact_name, phone, email, district, " +
@@ -1865,6 +1913,7 @@ export default {
           )
           .run();
 
+        await saveLegalAcceptances(env.DB,accountId,"provider",submittedLegalPolicies,request,providerExtras);
         const providerId = result.meta.last_row_id;
         let accountId, token;
         if (signedInAccount) {
