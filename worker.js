@@ -1380,6 +1380,7 @@ export default {
           if(!Number.isFinite(Number(storeOrder.agreed_product_total_inr))||Number(storeOrder.agreed_product_total_inr)<0)return respond({error:"The shop has not set the final product amount."},409);
           chargePayer=String(body.delivery_charge_payer||"");
           if(!["shop","customer"].includes(chargePayer))return respond({error:"Choose whether the shop or customer pays the delivery charge."},400);
+          if(storeOrder.product_payment_method==="cod"&&(chargePayer!=="customer"||storeOrder.cod_collection_mode!=="delivery_person"))return respond({error:"For launch COD orders, the customer pays the delivery fee and the delivery person collects the full amount."},409);
           storePayout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(partnerId).first();
           if(!storePayout)return respond({error:"This delivery partner has not configured its store-delivery team payout rate yet."},409);
           if(Number(storePayout.payout_inr)>offer.price_inr)return respond({error:"The partner's delivery-person payout rate exceeds this delivery quote. The partner must adjust its rate."},409);
