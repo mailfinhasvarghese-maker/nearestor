@@ -20,7 +20,7 @@ main{padding:24px 0 60px}.hero{margin-bottom:18px}.hero h1{font-size:27px;margin
 </style><link rel="manifest" href="/delivery-app.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Nearestor Delivery"><script src="/assets/auth-session.js?v=1"></script><link rel="stylesheet" href="/assets/ops.css?v=1">
 </head>
 <body>
-<header><div class="wrap top"><div><div class="brand">Nearestor · Delivery</div><div class="muted">Partner workspace</div></div><div class="actions"><a class="btn soft" href="/delivery-operations.html" style="text-decoration:none">Request inbox</a><button class="btn outline" id="signOut">Sign out</button></div></div></header>
+<header><div class="wrap top"><div><div class="brand">Nearestor · Delivery</div><div class="muted">Partner workspace</div></div><div class="actions"><a class="btn soft" href="/delivery-operations.html" style="text-decoration:none">Request inbox</a><a class="btn outline" href="/account-switch.html" style="text-decoration:none">Switch account</a><button class="btn outline" id="signOut">Sign out</button></div></div></header>
 <main class="wrap">
 <section id="workspace" class="hidden">
 <div class="hero"><h1 id="companyHeading">Delivery partner workspace</h1><p id="welcomeLine">Manage your delivery company operations.</p></div>
@@ -46,8 +46,8 @@ main{padding:24px 0 60px}.hero{margin-bottom:18px}.hero h1{font-size:27px;margin
 </div></div></section>
 </main>
 <script>
-const API='https://api.nearestor.com', $=id=>document.getElementById(id), tokenKey='nearestor_delivery_token';
-let token=localStorage.getItem(tokenKey)||'', data=null;
+const API='https://api.nearestor.com', $=id=>document.getElementById(id), tokenKey='nattukaar_token',legacyTokenKey='nearestor_delivery_token';
+let token=localStorage.getItem(tokenKey)||localStorage.getItem(legacyTokenKey)||'', data=null;
 const headers=extra=>Object.assign({'Authorization':'Bearer '+token},extra||{});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,method='GET',body){const r=await fetch(API+path,{method,headers:headers(body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed.');return d;}
@@ -91,7 +91,7 @@ $('teamForm').addEventListener('submit',async e=>{e.preventDefault();const b=for
 async function loadStoreSettlements(){try{const [rate,d]=await Promise.all([api('/api/delivery/store-payout-rate'),api('/api/delivery/settlements')]);$('storePayoutAmount').value=rate.payout_rate?.payout_inr??'';$('settlementList').innerHTML=(d.settlements||[]).map(x=>'<div class="item"><div><strong>Delivery #'+x.delivery_request_id+' · '+esc(x.store_name)+'</strong><small>Product ₹'+Number(x.product_total_inr).toFixed(2)+' · Delivery ₹'+Number(x.delivery_fee_inr).toFixed(2)+' · Person payout ₹'+Number(x.delivery_person_payout_inr).toFixed(2)+' · Partner share ₹'+Number(x.delivery_partner_due_inr).toFixed(2)+'</small><small>Fee collection: '+esc(x.delivery_fee_status)+' · Partner cash handover: '+(x.partner_settled_at?'Received':'Pending')+'</small><small>Delivery-person payout: '+(x.delivery_person_paid_at?'Paid':'Pending')+'</small></div>'+(x.delivery_fee_status==='collected'&&!x.partner_settled_at?'<button class="btn outline" data-settle="'+x.id+'">Record partner cash received</button>':'')+(x.delivery_charge_payer==='shop'&&x.delivery_fee_status==='pending'?'<button class="btn outline" data-shop-fee="'+x.id+'">Confirm delivery fee received from shop</button>':'')+(x.delivery_status==='delivered'&&!x.delivery_person_paid_at?'<button class="btn outline" data-pay-person="'+x.id+'">Record person payout paid</button>':'')+'</div>').join('')||'<p class="muted">No store delivery settlements yet.</p>';}catch(e){message(e.message,true);}}
 $('storePayoutForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/delivery/store-payout-rate','PUT',{payout_inr:Number($('storePayoutAmount').value)});message('Store delivery team payout rate saved.');}catch(err){message(err.message,true);}});
 $('settlementList').addEventListener('click',async e=>{const b=e.target.closest('[data-settle],[data-pay-person],[data-shop-fee]');if(!b)return;try{if(b.dataset.settle)await api('/api/delivery/settlements/partner-settle','POST',{settlement_id:Number(b.dataset.settle)});else if(b.dataset.payPerson)await api('/api/delivery/settlements/pay-person','POST',{settlement_id:Number(b.dataset.payPerson)});else await api('/api/delivery/settlements/mark-shop-fee-received','POST',{settlement_id:Number(b.dataset.shopFee)});await loadStoreSettlements();message('Settlement update recorded.');}catch(err){message(err.message,true);}});
-$('signOut').addEventListener('click',async()=>{try{if(token)await api('/api/auth/logout','POST',{});}catch(e){}localStorage.removeItem(tokenKey);token='';showLogin('You have signed out.');});
+$('signOut').addEventListener('click',async()=>{try{if(token)await api('/api/auth/logout','POST',{});}catch(e){}localStorage.removeItem('nattukaar_token');localStorage.removeItem('nearestor_delivery_token');token='';showLogin('You have signed out.');});
 load();
 </script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script>
 </body></html>
