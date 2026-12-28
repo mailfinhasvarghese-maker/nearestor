@@ -28,15 +28,17 @@
 .provider-actions a{flex:1 1 110px;display:grid;place-items:center;min-height:40px;padding:6px 8px;border-radius:10px;border:1px solid #cfdbe8;color:#173C69;font-size:12px;font-weight:750;text-align:center;text-decoration:none}
 .provider-actions a.book{background:#176B4D;border-color:#176B4D;color:#fff}
 @media(max-width:480px){.provider-actions a{font-size:11px;padding:6px 4px}}
-</style><link rel="stylesheet" href="/assets/site-header.css?v=14"><link rel="stylesheet" href="/assets/portal.css?v=1">
+</style><link rel="stylesheet" href="/assets/site-header.css?v=14"><link rel="stylesheet" href="/assets/portal.css?v=1"><link rel="stylesheet" href="/assets/stores.css?v=1">
 </head><body>
 <script src="/assets/site-header.js?v=9"></script>
+<script src="/assets/stores.js?v=1"></script>
 <main class="wrap">
 <section class="nearby-section" id="nearbyProviders">
  <div class="nearby-head"><h2>Service providers near you</h2><button class="nearby-action" id="nearbyLocationButton" type="button">Locate services near me</button></div>
  <p class="nearby-note" id="nearbyStatus">Browse active local providers. Allow location to sort by distance and show nearby results first.</p>
  <div class="provider-list" id="nearbyProviderList"><div class="empty">Loading provider listings…</div></div>
 </section>
+<section id="shopsNearby" hidden><div class="nearby-head"><h2 id="shopsNearbyHeading">Shops &amp; Restaurants</h2><a class="nearby-action" id="shopsViewAll" href="/category.html?category=shops-restaurants">View all →</a></div><div class="store-discovery-grid" id="shopsNearbyList"></div></section>
 <section id="allCategories"><div class="eyebrow">EXPLORE NEARBY SERVICES</div><h1>All categories</h1><p class="intro">Browse the services available in your area. Choose a category to see matching local providers.</p><div id="catalog"><div class="empty">Loading categories…</div></div></section>
 </main>
 <script>
@@ -75,6 +77,13 @@ document.getElementById('nearbyLocationButton').addEventListener('click',()=>{
 });
 if(new URLSearchParams(location.search).get('nearby')==='1')document.getElementById('nearbyLocationButton').click();
 loadNearbyProviders();
+nzStores.load().then(shops=>{
+ if(!shops.length)return;
+ document.getElementById('shopsNearbyHeading').textContent=nzStores.tx('Shops & Restaurants','കടകളും റെസ്റ്റോറന്റുകളും','दुकानें और रेस्टोरेंट');
+ document.getElementById('shopsViewAll').textContent=nzStores.tx('View all →','എല്ലാം കാണുക →','सभी देखें →');
+ document.getElementById('shopsNearbyList').innerHTML=shops.slice(0,8).map(nzStores.card).join('');
+ document.getElementById('shopsNearby').hidden=false;
+}).catch(()=>{});
 
 function categoryName(c){const l=lang();return l==='ml'?(c.name_ml||c.name):l==='hi'?(c.name_hi||c.name):c.name}
 async function load(){

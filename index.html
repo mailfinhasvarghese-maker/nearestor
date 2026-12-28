@@ -1866,6 +1866,12 @@ const tx=(en,ml,hi)=>{const l=document.documentElement.getAttribute('data-langua
  const deliveryIcon=document.createElement("span");deliveryIcon.className="category-illustration";deliveryIcon.innerHTML='<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" fill="none" stroke="#176b4d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M24 5 41 14v20L24 43 7 34V14Z"/><path d="M7 14l17 9 17-9M24 23v20M15.5 9.5l17 9"/></svg>';
  const deliveryTitle=document.createElement("strong");deliveryTitle.textContent=ml?"പ്രാദേശിക പിക്കപ്പ് & ഡെലിവറി":hi?"स्थानीय पिकअप और डिलीवरी":"Local Pickup & Delivery";
  delivery.append(deliveryIcon,deliveryTitle);cards.appendChild(delivery);
+ const shopCategory=serviceCategories.find(c=>c.slug==="shops-restaurants");
+ const shop=document.createElement("a");shop.className="category";shop.href="/category.html?category=shops-restaurants";
+ const shopIcon=document.createElement("span");shopIcon.className="category-illustration";shopIcon.textContent="🏪";
+ if(shopCategory&&/^(data:image\/png;base64,|\/api\/category-icons\/)/.test(shopCategory.icon||"")){const img=document.createElement("img");img.src=(shopCategory.icon.startsWith("/")?"https://api.nearestor.com":"")+shopCategory.icon;img.alt="";img.style.cssText="width:36px;height:36px;object-fit:contain";img.onerror=()=>{shopIcon.textContent="🏪";};shopIcon.textContent="";shopIcon.appendChild(img);}
+ const shopTitle=document.createElement("strong");shopTitle.textContent=ml?(shopCategory?.name_ml||"കടകളും റെസ്റ്റോറന്റുകളും"):hi?(shopCategory?.name_hi||"दुकानें और रेस्टोरेंट"):"Shops & Restaurants";
+ shop.append(shopIcon,shopTitle);cards.insertBefore(shop,delivery);
  }
 window.nattukaarRenderCategoryLanguage=renderCategoryLanguage;
 function setLanguage(lang){
@@ -1975,7 +1981,7 @@ function renderMap(){
  if(cards){
    cards.innerHTML="";
    const shown=matching.slice(0,8);
-   if(!shown.length){cards.innerHTML='<div class="map-empty">No providers match these filters yet. Try another service or location.</div>';}
+   if(!shown.length&&!visibleStores.length){cards.innerHTML='<div class="map-empty">No providers match these filters yet. Try another service or location.</div>';}
    shown.forEach(p=>{
      const card=document.createElement("article");card.className="map-provider-card";
      const avatar=document.createElement("div");avatar.className="map-provider-avatar";avatar.textContent=(p.name||"N").trim().charAt(0).toUpperCase();
