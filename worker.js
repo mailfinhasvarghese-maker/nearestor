@@ -2316,7 +2316,7 @@ export default {
       if (path === "/api/stores" && request.method === "GET") {
         const q=String(url.searchParams.get("q")||"").trim().slice(0,100);
         const term="%"+q.replace(/[!%_]/g,"!$&")+"%";
-        const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
+        const rows=await env.DB.prepare("SELECT id,store_name,phone,address,district,town,latitude,longitude,business_category FROM store_profiles WHERE status='active' AND (?='' OR store_name LIKE ? ESCAPE '!' OR town LIKE ? ESCAPE '!' OR district LIKE ? ESCAPE '!') ORDER BY store_name LIMIT 100").bind(q,term,term,term).all();
         return respond({stores:rows.results||[]});
       }
       if (path.startsWith("/api/stores/") && request.method === "GET" && /^[/]api[/]stores[/][0-9]+$/.test(path)) {

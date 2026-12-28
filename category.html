@@ -1206,6 +1206,7 @@ body.category-results-page #providers .head #clear{display:none}
 </style>
 <link rel="stylesheet" href="/assets/portal.css?v=1">
 <script src="/assets/search.js?v=1"></script>
+<link rel="stylesheet" href="/assets/stores.css?v=1"><script src="/assets/stores.js?v=1"></script>
 <link rel="stylesheet" href="/assets/popup.css?v=1">
 </head>
 
@@ -1794,7 +1795,8 @@ function renderMap(){
  providerMarkers.clearLayers();
  const c=$("catFilter").value,l=$("locFilter").value,k=$("keyword").value.trim().toLowerCase();
  const requestedSubcategory=new URLSearchParams(location.search).get("subcategory")||"";
- const matching=data.filter(p=>(!requestedSubcategory||p.subcategorySlug===requestedSubcategory||p.sourceCategorySlug===requestedSubcategory)&&(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
+ const shopSlug=nzStores.pageSlug();
+ const matching=data.filter(p=>!shopSlug&&(!requestedSubcategory||p.subcategorySlug===requestedSubcategory||p.sourceCategorySlug===requestedSubcategory)&&(c==="all"||p.categorySlug===c)&&(l==="all"||p.location.toLowerCase().includes(l.toLowerCase())||(p.town||"").toLowerCase().includes(l.toLowerCase()))&&(!k||[p.name,p.category,p.service,p.location,p.town,p.desc,p.tags].join(" ").toLowerCase().includes(k))&&(!localSearchActive||(Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM)));
  const located=matching.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
  located.forEach(p=>{
    const popup=document.createElement("div");
@@ -1804,8 +1806,9 @@ function renderMap(){
    popup.appendChild(document.createElement("br"));popup.appendChild(btn);
    providerMarkers.addLayer(L.marker([p.latitude,p.longitude]).bindPopup(popup));
  });
- const showStores=c==="all"||c==="other-shops";
+ const showStores=!!shopSlug||c==="all";
  const visibleStores=showStores?mapStores.filter(store=>{
+  if(shopSlug&&!nzStores.inCategory(store,shopSlug))return false;
   const lat=store.latitude==null||store.latitude===""?null:Number(store.latitude),lng=store.longitude==null||store.longitude===""?null:Number(store.longitude);
   if(!Number.isFinite(lat)||!Number.isFinite(lng))return false;
   const text=[store.store_name,store.town,store.district,store.address].join(" ").toLowerCase();
@@ -1830,7 +1833,7 @@ function renderMap(){
  if(cards){
    cards.innerHTML="";
    const shown=matching.slice(0,8);
-   if(!shown.length){cards.innerHTML='<div class="map-empty">No providers match these filters yet. Try another service or location.</div>';}
+   if(!shown.length&&!visibleStores.length){cards.innerHTML='<div class="map-empty">No providers match these filters yet. Try another service or location.</div>';}
    shown.forEach(p=>{
      const card=document.createElement("article");card.className="map-provider-card";
      const avatar=document.createElement("div");avatar.className="map-provider-avatar";avatar.textContent=(p.name||"N").trim().charAt(0).toUpperCase();
@@ -1853,7 +1856,8 @@ function renderMap(){
    if(matching.length>shown.length){const more=document.createElement("div");more.className="map-empty";more.textContent="Showing "+shown.length+" of "+matching.length+" matching providers. See the full provider list below.";cards.appendChild(more);}
  }
  const status=$("mapStatus");
- if(status)status.textContent=customerLocation?"Sorted by distance from your location. "+(located.length+visibleStores.length)+" provider(s) and shop(s) have map coordinates.":located.length+" provider(s) have map coordinates. Allow location for nearby sorting; district/town search works without it.";
+ if(status&&shopSlug)status.textContent=nzStores.tx(visibleStores.length+' shop'+(visibleStores.length===1?'':'s')+' on the map.',visibleStores.length+' കടകൾ മാപ്പിൽ.',visibleStores.length+' दुकानें मैप पर।');
+ else if(status)status.textContent=customerLocation?"Sorted by distance from your location. "+(located.length+visibleStores.length)+" provider(s) and shop(s) have map coordinates.":located.length+" provider(s) have map coordinates. Allow location for nearby sorting; district/town search works without it.";
 }
 window.nattukaarProfile=function(id){const p=data.find(x=>x.id===Number(id));if(p)openProfile(p);};
 function requestCustomerLocation(){if(!navigator.geolocation){if(window.NEARESTOR_CATEGORY_PAGE){localSearchActive=false;render();renderMap();}toast("This browser does not support location. Use the district filter instead.");return;}$("mapStatus").textContent="Requesting your location permission…";navigator.geolocation.getCurrentPosition(pos=>{customerLocation={lat:pos.coords.latitude,lng:pos.coords.longitude};greetReverseGeocodedLocation(customerLocation.lat,customerLocation.lng);if(localSearchActive&&mapReady)providerMap.setView([customerLocation.lat,customerLocation.lng],14);data.forEach(p=>{p.distanceKm=Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)?distanceKm(customerLocation,{lat:p.latitude,lng:p.longitude}):null;});if(localSearchActive){const nearby=data.filter(p=>Number.isFinite(p.distanceKm)&&p.distanceKm<=LOCAL_SEARCH_RADIUS_KM);if(!nearby.length){if(!window.NEARESTOR_CATEGORY_PAGE)localSearchActive=false;render();renderMap();if(window.NEARESTOR_CATEGORY_PAGE)toast("No matching providers found within "+LOCAL_SEARCH_RADIUS_KM+" km. Try another location.");else alert("Sorry, there is no service available right now for your location. You can search for services by name, category, district or town.");}else{render();renderMap();toast(nearby.length+" nearby service"+(nearby.length===1?"":"s")+" found within "+LOCAL_SEARCH_RADIUS_KM+" km.");}}else{render();renderMap();toast("Location enabled for this search.");}},()=>{$("mapStatus").textContent="Location unavailable or permission denied. Search by district/town instead.";if(window.NEARESTOR_CATEGORY_PAGE){localSearchActive=false;render();renderMap();}$("mapStatus").textContent="Location unavailable. Showing providers for this service; use the map location control to find nearby options.";toast("Could not access location. Showing providers for this service.");},{enableHighAccuracy:true,timeout:10000,maximumAge:120000});}
@@ -2920,42 +2924,21 @@ document.querySelectorAll('[data-mobile-nav]').forEach(function(button){
 });
 
 
-const isOtherShopsRoute=new URLSearchParams(location.search).get('category')==='other-shops';
-if(isOtherShopsRoute){
- const storesSection=$('categoryStores');
- if(storesSection){
-  document.querySelectorAll('main > .section, main > section').forEach(section=>{if(section!==storesSection)section.hidden=true;});
-  document.querySelector('.hero')?.setAttribute('hidden','');
-  document.querySelector('.search')?.setAttribute('hidden','');
-  document.querySelector('.map-section')?.setAttribute('hidden','');
-  storesSection.hidden=false;
-  $('categoryPageTitle').textContent='Other shops';
-  document.title='Other shops | Nearestor';
-  $('categoryStoresStatus').textContent='Loading approved shops…';
-  (async()=>{
-   const status=$('categoryStoresStatus'),grid=$('categoryStoreGrid');
-   try{
-    const response=await fetch('https://api.nearestor.com/api/stores',{cache:'no-store'});
-    const result=await response.json();
-    if(!response.ok)throw new Error(result.error||'Store listing request failed');
-    const stores=Array.isArray(result.stores)?result.stores:[];
-    grid.innerHTML=stores.map(store=>'<article class="store-discovery-card"><h3>'+esc(store.store_name||'Local store')+'</h3><p>'+esc([store.town,store.district].filter(Boolean).join(', '))+'</p><p>'+esc(store.address||'')+'</p><a class="store-card-link" href="/stores/?store_id='+encodeURIComponent(store.id)+'">Explore store</a></article>').join('');
-    status.textContent=stores.length?stores.length+' approved shop(s) found.':'No active approved shops returned by the store API. Check the store approval status in Admin.';
-   }catch(error){status.textContent='Unable to load shops: '+error.message;}
-  })();
- }
+const shopPageSlug=nzStores.pageSlug();
+if(shopPageSlug){
+ document.querySelectorAll('#providers, #how, main > .cta').forEach(el=>el.hidden=true);
+ document.querySelector('main > .hero')?.setAttribute('hidden','');
 }
 async function loadCategoryStoreDiscovery(){
  const status=$('categoryStoresStatus'),grid=$('categoryStoreGrid');
  if(!status||!grid)return;
+ const params=new URLSearchParams(location.search);
+ if(!shopPageSlug&&(params.get('category')||params.get('subcategory'))){$('categoryStores').hidden=true;return;}
  try{
-  const response=await fetch('https://api.nearestor.com/api/stores',{cache:'no-store'});
-  const result=await response.json();
-  if(!response.ok)throw new Error(result.error||'Store listing request failed');
-  const stores=Array.isArray(result.stores)?result.stores:[];
-  grid.innerHTML=stores.map(store=>'<article class="store-discovery-card"><h3>'+esc(store.store_name||'Local store')+'</h3><p>'+esc([store.town,store.district].filter(Boolean).join(', '))+'</p><p>'+esc(store.address||'')+'</p><a class="store-card-link" href="/stores/?store_id='+encodeURIComponent(store.id)+'">Explore store</a></article>').join('');
-  status.textContent=stores.length?stores.length+' approved shop(s) found.':'No active approved shops are listed yet.';
- }catch(error){status.textContent='Unable to load approved shops: '+error.message;}
+  const stores=(await nzStores.load()).filter(s=>!shopPageSlug||nzStores.inCategory(s,shopPageSlug));
+  grid.innerHTML=stores.map(nzStores.card).join('');
+  status.textContent=stores.length?nzStores.tx(stores.length+' approved shop'+(stores.length===1?'':'s'),stores.length+' അംഗീകൃത കടകൾ',stores.length+' स्वीकृत दुकानें'):nzStores.tx('No shops are listed here yet.','ഇവിടെ ഇതുവരെ കടകളൊന്നും ഇല്ല.','यहाँ अभी कोई दुकान सूचीबद्ध नहीं है।');
+ }catch(error){status.textContent=nzStores.tx('Shops are temporarily unavailable.','കടകൾ ഇപ്പോൾ ലഭ്യമല്ല.','दुकानें अभी उपलब्ध नहीं हैं।');}
 }
 loadCategoryStoreDiscovery();
 refreshAccount().then(()=>{const hasReturn=!!new URLSearchParams(location.search).get('return_to');if(hasReturn){if(currentAccount&&['admin','staff'].includes(currentAccount.role))return;if(currentAccount)completeAuthReturn();else openAuth('login');}});
@@ -2982,6 +2965,16 @@ initProviderMap();
      const requestedQuery=params.get('query')||'';
      if(requestedCategory&&$('catFilter')&&[...$('catFilter').options].some(option=>option.value===requestedCategory))$('catFilter').value=requestedCategory;
      const selected=serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedSubcategory.toLowerCase())||serviceCategories.find(item=>String(item.slug||'').toLowerCase()===requestedCategory.toLowerCase());
+     if(shopPageSlug){
+       const lang=document.documentElement.lang;
+       const name=selected?(lang==='ml'?(selected.name_ml||selected.name):lang==='hi'?(selected.name_hi||selected.name):selected.name):nzStores.tx('Shops & Restaurants','കടകളും റെസ്റ്റോറന്റുകളും','दुकानें और रेस्टोरेंट');
+       $('categoryPageTitle').textContent=name;document.title=name+' | Nearestor';
+       $('categoryPageDescription').textContent=nzStores.tx('Approved local shops, on the map and in the list.','അംഗീകൃത പ്രാദേശിക കടകൾ, മാപ്പിലും പട്ടികയിലും.','स्वीकृत स्थानीय दुकानें, मैप और सूची में।');
+       const heading=document.querySelector('.map-tools strong');if(heading)heading.textContent=nzStores.tx('Shops on the map','മാപ്പിലെ കടകൾ','मैप पर दुकानें');
+       const eyebrow=document.querySelector('.category-results-intro .eyebrow');if(eyebrow)eyebrow.textContent=nzStores.tx('LOCAL SHOPS','പ്രാദേശിക കടകൾ','स्थानीय दुकानें');
+       const listHead=document.querySelector('#categoryStores .head');if(listHead){const h=listHead.querySelector('h2'),p=listHead.querySelector('p');if(h)h.textContent=name;if(p)p.hidden=true;}
+       return;
+     }
      const selectedSlug=String(selected?.slug||'').toLowerCase();const englishTitle=({'service-repair':'Service / Repair','labour-skilled-workers':'Labours & Skilled Workers','labours-skilled-workers':'Labours & Skilled Workers'}[selectedSlug]||selected?.name||'Local service providers');const title=selected?(document.documentElement.lang==='ml'?(selected.name_ml||selected.name):document.documentElement.lang==='hi'?(selected.name_hi||selected.name):englishTitle):'Local service providers';
      if(requestedQuery){
        $('keyword').value=requestedQuery;
