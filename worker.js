@@ -1536,6 +1536,8 @@ export default {
         const next={accepted:"pickup_completed",pickup_completed:"out_for_delivery",out_for_delivery:"delivered"};
         if(next[row.status]!==action)return respond({error:"This delivery cannot move to that status. Refresh your assigned deliveries."},409);
         if(action==="delivered"){
+          const pendingCod=await env.DB.prepare("SELECT id FROM delivery_settlements WHERE delivery_request_id=? AND product_payment_method='cod' AND cod_collection_mode='delivery_person' AND (product_payment_status<>'cod_collected' OR cod_collection_method IS NULL)").bind(requestId).first();
+          if(pendingCod)return respond({error:"Record the full COD collection method and amount before completing delivery."},409);
           const otp=String(body.otp||"").replace(/\s/g,"");
           if(!/^\d{6}$/.test(otp))return respond({error:"Enter the 6-digit recipient OTP."},400);
           const record=await env.DB.prepare("SELECT otp_salt,otp_hash,expires_at,attempts FROM delivery_delivery_otps WHERE request_id=?").bind(requestId).first();
@@ -2351,14 +2353,16 @@ export default {
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
         const body=await request.json(),id=Number(body.id),status=String(body.status||"");
         if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled"].includes(status))return respond({error:"Choose a valid order status."},400);
-        const total=body.product_total_inr==null?null:Number(body.product_total_inr);
-        if(status==="confirmed"&&(total===null||!Number.isFinite(total)||total<0))return respond({error:"Enter the final product amount confirmed by the shop."},400);
+        const unitPrice=body.unit_price_inr==null?null:Number(body.unit_price_inr);
+        const currentOrder=status==="confirmed"?await env.DB.prepare("SELECT quantity FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first():null;
+        const total=status==="confirmed"&&currentOrder&&unitPrice!==null?Math.round(unitPrice*Number(currentOrder.quantity)*100)/100:null;
+        if(status==="confirmed"&&(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0||!Number.isFinite(total)))return respond({error:"Enter a valid per-item price. The product total is calculated using the requested quantity."},400);
         if(status==="ready_for_pickup"){
           const current=await env.DB.prepare("SELECT product_payment_method,product_payment_status,agreed_product_total_inr FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
           if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
         }
         const r=status==="confirmed"
-          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_product_total_inr=?,product_payment_status=CASE WHEN product_payment_method IS NULL THEN 'awaiting_payment' ELSE product_payment_status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,total,id,store.id).run()
+          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,unitPrice,total,id,store.id).run()
           :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
         if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);return respond({ok:true});
       }
@@ -2444,11 +2448,13 @@ export default {
         if(order.customer_account_id===account.id){
           if(order.status!=="confirmed"&&order.status!=="ready_for_pickup")return respond({error:"Wait for the shop to confirm the product request and final amount."},409);
           if(action==="start_upi"){
+            return respond({error:"Product payments are currently Cash on Delivery only."},409);
             if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
             await env.DB.prepare("UPDATE store_order_intents SET product_payment_method='upi',product_payment_status='awaiting_payment',updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_account_id=?").bind(id,account.id).run();
             return respond({ok:true,message:"Scan the shop's verified UPI QR, pay directly to the shop and submit the UTR."});
           }
           if(action==="submit_upi"){
+            return respond({error:"Product payments are currently Cash on Delivery only."},409);
             const utr=String(body.utr||"").trim().slice(0,80);
             if(!Number(order.upi_enabled)||!Number(order.upi_verified))return respond({error:"This shop's UPI details have not been verified by Nearestor yet."},409);
             if(!utr||utr.length<6)return respond({error:"Enter the UPI transaction reference/UTR."},400);
@@ -2570,10 +2576,13 @@ export default {
         if(!Number.isInteger(id)||id<1)return respond({error:"Choose a valid settlement."},400);
         const membership=await env.DB.prepare("SELECT partner_id,role FROM delivery_partner_users WHERE account_id=? AND status='active' AND role='delivery_person' LIMIT 1").bind(account.id).first();
         if(!membership)return respond({error:"Active delivery-person access required."},403);
-        const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',product_cash_collected_by=?,product_cash_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND cod_collection_mode='delivery_person' AND product_payment_method='cod' AND product_payment_status='cod_selected' AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='delivered')").bind(account.id,id,membership.partner_id,account.id).run();
-        if(!r.meta.changes)return respond({error:"This COD product payment is not assigned to you or has already been collected."},409);
-        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'product_cod_collected', (SELECT product_total_inr FROM delivery_settlements WHERE id=?), 'Delivery person recorded COD product collection.')").bind(id,account.id,id).run();
-        return respond({ok:true,message:"COD product collection recorded. The amount remains payable to the shop."});
+        const method=String(body.collection_method||"").toLowerCase();
+        if(!["cash","upi"].includes(method))return respond({error:"Choose Cash or UPI as the collection method."},400);
+        const r=await env.DB.prepare("UPDATE delivery_settlements SET product_payment_status='cod_collected',product_cash_collected_by=?,product_cash_collected_at=CURRENT_TIMESTAMP,cod_collection_method=?,cod_total_collected_inr=product_total_inr+CASE WHEN delivery_charge_payer='customer' THEN delivery_fee_inr ELSE 0 END,cod_collected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND delivery_person_account_id=? AND cod_collection_mode='delivery_person' AND product_payment_method='cod' AND product_payment_status='cod_selected' AND cod_collection_method IS NULL AND EXISTS (SELECT 1 FROM delivery_requests r WHERE r.id=delivery_settlements.delivery_request_id AND r.status='out_for_delivery')").bind(account.id,method,id,membership.partner_id,account.id).run();
+        if(!r.meta.changes)return respond({error:"This COD collection is not assigned to you, is not out for delivery, or has already been recorded."},409);
+        await env.DB.prepare("UPDATE delivery_settlements SET delivery_fee_status=CASE WHEN delivery_charge_payer='customer' THEN 'collected' ELSE delivery_fee_status END,delivery_fee_collected_by=CASE WHEN delivery_charge_payer='customer' THEN ? ELSE delivery_fee_collected_by END,delivery_fee_collected_at=CASE WHEN delivery_charge_payer='customer' THEN CURRENT_TIMESTAMP ELSE delivery_fee_collected_at END WHERE id=?").bind(account.id,id).run();
+        await env.DB.prepare("INSERT INTO delivery_settlement_events (settlement_id,actor_account_id,event_type,amount_inr,note) VALUES (?,?, 'cod_full_collection_recorded', (SELECT cod_total_collected_inr FROM delivery_settlements WHERE id=?), ?)").bind(id,account.id,id,"Full customer COD collection recorded by delivery person using "+method.toUpperCase()+".").run();
+        return respond({ok:true,message:"Full COD collection recorded. Verify the recipient OTP to complete delivery."});
       }
       if (path === "/api/admin/store-settlements" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!(await isAdminKey(request,env))&&account?.role!=="admin")return respond({error:"Super admin access required."},403);
