@@ -563,8 +563,24 @@ export default {
         const profiles=[];
         if(account.role==="customer")profiles.push({type:"customer",label:"Customer",url:"/index.html"});
         if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider/"});
+        const shops=await env.DB.prepare("SELECT id,store_name,status FROM store_profiles WHERE account_id=? ORDER BY id").bind(account.id).all();
+        for(const shop of shops.results||[])profiles.push({type:"shop_owner",label:"Shop Owner · "+shop.store_name,url:"/store-dashboard.html",store_id:shop.id,status:shop.status});
+        const memberships=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name").bind(account.id).all();
+        let pendingLegalRole=null;
+        for(const membership of memberships.results||[]){
+          if(membership.role==="delivery_person"){
+            profiles.push({type:"delivery_person",label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});
+            if(!pendingLegalRole&&(await missingRecordedLegalPolicies(env.DB,account.id,"delivery_person")).length)pendingLegalRole="delivery_person";
+          } else if(["owner","manager"].includes(membership.role)){
+            profiles.push({type:"delivery_partner",label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});
+            if(!pendingLegalRole&&(await missingRecordedLegalPolicies(env.DB,account.id,"delivery_partner")).length)pendingLegalRole="delivery_partner";
+          } else if(membership.role==="dispatcher"){
+            profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
+            if(!pendingLegalRole&&(await missingRecordedLegalPolicies(env.DB,account.id,"delivery_partner")).length)pendingLegalRole="delivery_partner";
+          }
+        }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        return respond({ecosystem:"unified",profiles,profile_count:profiles.length,show_switch:profiles.length>1,active_role:account.role,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:!!pendingLegalRole,legal_role:pendingLegalRole,required_policies:pendingLegalRole?requiredLegalPolicies(pendingLegalRole):[] ,policy_version:LEGAL_POLICY_VERSION});
       }
       if (path === "/api/delivery/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
