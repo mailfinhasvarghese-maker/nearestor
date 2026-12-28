@@ -1349,8 +1349,19 @@ export default {
         if(await rateLimited(env.DB,"delivery-booking:"+account.id,5,3600))return respond({error:"Too many delivery requests. Please try again later."},429);
         const body=await request.json(), partnerId=Number.parseInt(body.partner_id,10);
         if(!Number.isInteger(partnerId)||partnerId<1)return respond({error:"Choose a delivery partner quote first."},400);
+        let businessPickup=null;
+        if(body.pickup_source==="business"){
+          const businessId=Number(body.pickup_business_id);
+          if(!Number.isInteger(businessId)||businessId<1)return respond({error:"Choose a registered shop or restaurant for pickup."},400);
+          businessPickup=await env.DB.prepare("SELECT id,store_name AS name,address,town,district,latitude,longitude FROM store_profiles WHERE id=? AND status='active' AND address IS NOT NULL AND TRIM(address)<>'' AND latitude IS NOT NULL AND longitude IS NOT NULL").bind(businessId).first();
+          if(!businessPickup)businessPickup=await env.DB.prepare("SELECT p.id,p.business_name AS name,p.address,p.town,p.district,p.latitude,p.longitude FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.status='active' AND c.parent_id IS NULL AND c.slug='shops-restaurants' AND p.address IS NOT NULL AND TRIM(p.address)<>'' AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL").bind(businessId).first();
+          if(!businessPickup)return respond({error:"This shop is not approved or its pickup address and map location are incomplete."},409);
+          body.pickup_address=[businessPickup.name,businessPickup.address,businessPickup.town,businessPickup.district].filter(Boolean).join(", ");
+          body.pickup_building=businessPickup.name;body.pickup_locality=businessPickup.town||businessPickup.district||"Business pickup";
+          body.pickup_lat=Number(businessPickup.latitude);body.pickup_lng=Number(businessPickup.longitude);
+        }
         const fields={pickup_base:String(body.pickup_address||"").trim().slice(0,300),dropoff_base:String(body.dropoff_address||"").trim().slice(0,300),pickup_building:String(body.pickup_building||"").trim().slice(0,160),pickup_floor:String(body.pickup_floor||"").trim().slice(0,40),pickup_unit:String(body.pickup_unit||"").trim().slice(0,40),pickup_locality:String(body.pickup_locality||"").trim().slice(0,120),pickup_landmark:String(body.pickup_landmark||"").trim().slice(0,160),dropoff_building:String(body.dropoff_building||"").trim().slice(0,160),dropoff_floor:String(body.dropoff_floor||"").trim().slice(0,40),dropoff_unit:String(body.dropoff_unit||"").trim().slice(0,40),dropoff_locality:String(body.dropoff_locality||"").trim().slice(0,120),dropoff_landmark:String(body.dropoff_landmark||"").trim().slice(0,160),sender_name:String(body.sender_name||"").trim().slice(0,100),sender_phone:String(body.sender_phone||"").trim().slice(0,60),recipient_name:String(body.recipient_name||"").trim().slice(0,100),recipient_phone:String(body.recipient_phone||"").trim().slice(0,60)};
-        if(!fields.pickup_base||!fields.dropoff_base||!fields.pickup_building||!fields.pickup_locality||!fields.dropoff_building||!fields.dropoff_locality||!fields.sender_name||!fields.sender_phone||!fields.recipient_name||!fields.recipient_phone)return respond({error:"Complete both map locations, building/apartment names, localities and sender/recipient contact details."},400);
+        if(!fields.pickup_base||!fields.dropoff_base||(!businessPickup&&(!fields.pickup_building||!fields.pickup_locality))||!fields.dropoff_building||!fields.dropoff_locality||!fields.sender_name||!fields.sender_phone||!fields.recipient_name||!fields.recipient_phone)return respond({error:"Complete both map locations, destination address and sender/recipient contact details."},400);
         const formatAddress=(base,building,floor,unit,locality,landmark)=>[base,building,floor,unit,locality,landmark].filter(Boolean).join(", ").slice(0,1000);
         fields.pickup_address=formatAddress(fields.pickup_base,fields.pickup_building,fields.pickup_floor,fields.pickup_unit,fields.pickup_locality,fields.pickup_landmark);
         fields.dropoff_address=formatAddress(fields.dropoff_base,fields.dropoff_building,fields.dropoff_floor,fields.dropoff_unit,fields.dropoff_locality,fields.dropoff_landmark);
@@ -2261,7 +2272,7 @@ export default {
         const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"Store profile not found."},404);
         const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
-        if(!storeName||!phone||!address||!district)return respond({error:"Store name, phone, address and district are required."},400);
+        if(!storeName||!phone||!address||!district||!town||!Number.isFinite(lat)||!Number.isFinite(lng)||lat===0&&lng===0)return respond({error:"Store name, phone, complete pickup address, district, town/locality and shop map location are required."},400);
         await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
         return respond({ok:true});
       }
