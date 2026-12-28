@@ -2379,7 +2379,7 @@ function openModal(type, p = null) {
       populateMain();
     }else{
       main.disabled=true;main.innerHTML='<option value="">Loading categories…</option>';
-      const requestedCategoryAtStart=new URLSearchParams(location.search).get('category')||'';if(requestedCategoryAtStart==='other-shops'){document.getElementById('categoryStores').hidden=false;document.querySelector('.hero')?.setAttribute('hidden','');document.querySelector('.search')?.setAttribute('hidden','');document.querySelector('.map-section')?.setAttribute('hidden','');document.querySelector('.section.providers')?.setAttribute('hidden','');document.getElementById('categoryPageTitle')&&(document.getElementById('categoryPageTitle').textContent='Other shops');document.title='Other shops | Nearestor';(async()=>{const status=document.getElementById('categoryStoresStatus'),grid=document.getElementById('categoryStoreGrid');try{const response=await fetch('https://api.nearestor.com/api/stores',{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error||'Store listing request failed');const stores=Array.isArray(result.stores)?result.stores:[];grid.innerHTML=stores.map(store=>'<article class="store-discovery-card"><h3>'+String(store.store_name||'Local store').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))+'</h3><p>'+[store.town,store.district].filter(Boolean).join(', ')+'</p><p>'+String(store.address||'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))+'</p><a class="store-card-link" href="/stores/?store_id='+store.id+'">Explore store</a></article>').join('');status.textContent=stores.length?stores.length+' approved shop(s) found.':'No active approved shops returned by the store API. Please check the store approval status.';}catch(error){status.textContent='Unable to load shops: '+error.message;}})();}loadCategories().then(()=>{
+      loadCategories().then(()=>{
         populateMain();
         main.disabled=false;
         if(!serviceCategories.some(c=>!c.parent_id)){
@@ -2900,6 +2900,31 @@ document.querySelectorAll('[data-mobile-nav]').forEach(function(button){
 });
 
 
+const isOtherShopsRoute=new URLSearchParams(location.search).get('category')==='other-shops';
+if(isOtherShopsRoute){
+ const storesSection=$('categoryStores');
+ if(storesSection){
+  document.querySelectorAll('main > .section, main > section').forEach(section=>{if(section!==storesSection)section.hidden=true;});
+  document.querySelector('.hero')?.setAttribute('hidden','');
+  document.querySelector('.search')?.setAttribute('hidden','');
+  document.querySelector('.map-section')?.setAttribute('hidden','');
+  storesSection.hidden=false;
+  $('categoryPageTitle').textContent='Other shops';
+  document.title='Other shops | Nearestor';
+  $('categoryStoresStatus').textContent='Loading approved shops…';
+  (async()=>{
+   const status=$('categoryStoresStatus'),grid=$('categoryStoreGrid');
+   try{
+    const response=await fetch('https://api.nearestor.com/api/stores',{cache:'no-store'});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Store listing request failed');
+    const stores=Array.isArray(result.stores)?result.stores:[];
+    grid.innerHTML=stores.map(store=>'<article class="store-discovery-card"><h3>'+esc(store.store_name||'Local store')+'</h3><p>'+esc([store.town,store.district].filter(Boolean).join(', '))+'</p><p>'+esc(store.address||'')+'</p><a class="store-card-link" href="/stores/?store_id='+encodeURIComponent(store.id)+'">Explore store</a></article>').join('');
+    status.textContent=stores.length?stores.length+' approved shop(s) found.':'No active approved shops returned by the store API. Check the store approval status in Admin.';
+   }catch(error){status.textContent='Unable to load shops: '+error.message;}
+  })();
+ }
+}
 refreshAccount().then(()=>{const hasReturn=!!new URLSearchParams(location.search).get('return_to');if(hasReturn){if(currentAccount&&['admin','staff'].includes(currentAccount.role))return;if(currentAccount)completeAuthReturn();else openAuth('login');}});
 initProviderMap();
 // Provider listings must load independently of the category-management API.
