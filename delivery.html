@@ -172,8 +172,10 @@ $("quoteList").addEventListener("click",e=>{const b=e.target.closest("[data-sele
 $("confirmBooking").addEventListener("click",async()=>{if(!token){showStatus("Sign in to Nearestor before sending the delivery request.",true);return;}if(!state.selected)return;const btn=$("confirmBooking");btn.disabled=true;btn.textContent="Submitting…";try{const d=await api("/api/delivery/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload(),partner_id:state.selected,store_order_id:new URLSearchParams(location.search).get("store_order_id")||null,delivery_charge_payer:new URLSearchParams(location.search).get("delivery_charge_payer")||"customer"})});showStatus("Delivery request #"+d.request_id+" submitted to "+d.partner.company_name+". The request is saved and is waiting for partner acceptance.");btn.textContent="Request submitted";$("accountStatus").innerHTML='Request submitted successfully. <a href="/my-deliveries.html">Track your delivery</a>.';}catch(e){showStatus(e.message,true);btn.disabled=false;btn.textContent="Send delivery request";}});
 async function unlockDeliveryForAccount(){
  if(!token){$("deliveryAuthGate").classList.remove("hidden");return;}
+ let authStatus=0;
  try{
   const response=await fetch(API+"/api/auth/me",{headers:{Authorization:"Bearer "+token}});
+  authStatus=response.status;
   const data=await response.json();
   if(!response.ok||!data.account||!["customer","provider"].includes(data.account.role))throw Error("Please sign in with your Nearestor customer account.");
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
@@ -215,7 +217,11 @@ async function unlockDeliveryForAccount(){
   $("signInLink").classList.add("hidden");$("myDeliveriesLink").classList.remove("hidden");
   setTimeout(()=>map.invalidateSize(),100);
   loadAreas();
- }catch(error){localStorage.removeItem(tokenKey);$("deliveryAuthGate").classList.remove("hidden");$("deliveryAuthGate").querySelector("p").textContent="Your session has expired or is not valid. Sign in to continue.";}
+ }catch(error){
+  if(authStatus===401){localStorage.removeItem(tokenKey);$("deliveryAuthGate").querySelector("p").textContent="Your Nearestor session has expired. Please sign in again to continue.";}
+  else{$("deliveryAuthGate").querySelector("p").textContent="We could not verify your account right now. Your sign-in has been preserved; please retry in a moment.";}
+  $("deliveryAuthGate").classList.remove("hidden");
+ }
 }
 unlockDeliveryForAccount();
 </script>
