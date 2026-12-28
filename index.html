@@ -2273,7 +2273,7 @@ async function loadPublishedReviews(providerId) {
 
 
 function authHeaders(extra={}) { return {...extra, ...(authToken ? {Authorization:'Bearer '+authToken} : {})}; }
-function updateAuthButtons() { document.body.classList.toggle('nearestor-authenticated',!!currentAccount); const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='My bookings';} const headerAccountButton=$('authOpen');if(headerAccountButton)headerAccountButton.hidden=!!currentAccount; const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
+function updateAuthButtons() { document.body.classList.toggle('nearestor-authenticated',!!currentAccount); const authLabel=$('authButtonLabel'); if(authLabel)authLabel.textContent=currentAccount?(currentAccount.display_name||'Account'):'Login'; const accountButton=$('accountOpen'); if(accountButton){accountButton.style.display='inline-block';accountButton.textContent='Account';} const headerAccountButton=$('authOpen');if(headerAccountButton)headerAccountButton.hidden=!!currentAccount; const guestLanguageControl=$('guestLanguageControl');if(guestLanguageControl)guestLanguageControl.hidden=false; }
 function openAuth(mode='login') {
   authMode=mode;
   $('authTitle').textContent=mode==='register'?'Create customer account':'Sign in to Nearestor';
@@ -2721,7 +2721,7 @@ if(headerSearchForm&&headerSearchInput){
 }
 if(advancedSearchToggle&&advancedSearchPanel){advancedSearchToggle.addEventListener('click',()=>{const opening=advancedSearchPanel.hidden;advancedSearchPanel.hidden=!opening;advancedSearchToggle.setAttribute('aria-expanded',String(opening));if(opening)advancedSearchPanel.scrollIntoView({behavior:'smooth',block:'nearest'});});}
 $('authOpen').addEventListener('click',function(){currentAccount?openAccount():openAuth('login');});
-const accountOpenButton=$('accountOpen'); if(accountOpenButton)accountOpenButton.addEventListener('click',async function(){if(!authToken){openAuth('login');return;}await refreshAccount();openAccount();});
+const accountOpenButton=$('accountOpen'); if(accountOpenButton)accountOpenButton.addEventListener('click',function(){if(!authToken){openAuth('login');return;}location.href='/account.html';});
 $('authClose').addEventListener('click',closeAuth);
 $('phoneSignIn').addEventListener('click',()=>{$('phoneAuthPanel').hidden=!$('phoneAuthPanel').hidden;});
 let googleIdentityServicesPromise=null;
