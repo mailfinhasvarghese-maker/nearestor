@@ -561,10 +561,26 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
         const profiles=[];
+        // Customer access is represented by the customer's base account role.
+        // Provider, shop and delivery profiles are added only when a linked record exists.
         if(account.role==="customer")profiles.push({type:"customer",label:"Customer",url:"/index.html"});
         if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider/"});
+        const store=await env.DB.prepare("SELECT id,store_name,status FROM store_profiles WHERE account_id=? LIMIT 1").bind(account.id).first();
+        if(store)profiles.push({type:"shop_owner",label:"Shop Owner · "+store.store_name,url:"/store-dashboard.html",status:store.status});
+        const memberships=await env.DB.prepare("SELECT u.partner_id,u.role,p.company_name FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY p.company_name").bind(account.id).all();
+        const seenDelivery=new Set();
+        for(const membership of memberships.results||[]){
+          if(["owner","manager"].includes(membership.role)){
+            const key="delivery_partner:"+membership.partner_id;
+            if(!seenDelivery.has(key)){profiles.push({type:"delivery_partner",label:"Delivery Partner · "+membership.company_name,url:"/delivery-partner.html",partner_id:membership.partner_id});seenDelivery.add(key);}
+          }
+          if(membership.role==="delivery_person"){
+            const key="delivery_person:"+membership.partner_id;
+            if(!seenDelivery.has(key)){profiles.push({type:"delivery_person",label:"Delivery Person · "+membership.company_name,url:"/delivery-person.html",partner_id:membership.partner_id});seenDelivery.add(key);}
+          }
+        }
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
-        return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
+        return respond({ecosystem:"unified",profiles,profile_count:profiles.length,show_switch:profiles.length>1,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
       }
       if (path === "/api/delivery/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
