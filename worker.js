@@ -568,9 +568,12 @@ export default {
           } else if(membership.role==="dispatcher")profiles.push({type:"delivery_operations",label:"Delivery Operations · "+membership.company_name,url:"/delivery-operations.html",partner_id:membership.partner_id});
         }
         if(!profiles.length)return respond({error:"This account has no active delivery access."},403);
-        const firstRole=memberships.results?.[0]?.role==="delivery_person"?"delivery_person":"delivery_partner";
-        const missing=await missingRecordedLegalPolicies(env.DB,account.id,firstRole);
-        if(missing.length)return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:true,legal_role:firstRole,required_policies:requiredLegalPolicies(firstRole),policy_version:LEGAL_POLICY_VERSION});
+        let pendingLegalRole=null;
+        for(const membership of memberships.results||[]){
+          const role=membership.role==="delivery_person"?"delivery_person":"delivery_partner";
+          if((await missingRecordedLegalPolicies(env.DB,account.id,role)).length){pendingLegalRole=role;break;}
+        }
+        if(pendingLegalRole)return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:true,legal_role:pendingLegalRole,required_policies:requiredLegalPolicies(pendingLegalRole),policy_version:LEGAL_POLICY_VERSION});
         return respond({ecosystem:"delivery",profiles,account:{email:account.email,display_name:account.display_name},legal_acceptance_required:false});
       }
       if (path === "/api/account/profile" && request.method === "GET") {
