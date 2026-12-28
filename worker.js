@@ -541,8 +541,10 @@ export default {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in before accepting Nearestor policies."},401);
         const body=await request.json();
-        const membership=await env.DB.prepare("SELECT u.role FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY u.id LIMIT 1").bind(account.id).first();
-        const role=membership?.role==="delivery_person"?"delivery_person":membership?"delivery_partner":account.provider_id?"provider":"customer";
+        const memberships=await env.DB.prepare("SELECT u.role FROM delivery_partner_users u JOIN delivery_partners p ON p.id=u.partner_id WHERE u.account_id=? AND u.status='active' AND p.status='active' ORDER BY u.id").bind(account.id).all();
+        const requestedRole=String(body.role||"");
+        const hasDeliveryRole=(memberships.results||[]).some(row=>requestedRole==="delivery_person"?row.role==="delivery_person":requestedRole==="delivery_partner"?row.role!=="delivery_person":false);
+        const role=hasDeliveryRole?requestedRole:(memberships.results?.[0]?.role==="delivery_person"?"delivery_person":memberships.results?.length?"delivery_partner":account.provider_id?"provider":"customer");
         if(missingSubmittedLegalPolicies(role,body.policies).length)return respond({error:"Please select every required policy acceptance before continuing."},400);
         await saveLegalAcceptances(env.DB,account.id,role,body.policies,request);
         return respond({ok:true,role,policy_version:LEGAL_POLICY_VERSION,message:"Your legal policy acceptance has been recorded."});
