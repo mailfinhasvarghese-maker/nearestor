@@ -1,3 +1,5 @@
+/delivery /delivery.html 200
+/delivery/ /delivery.html 200
 /provider /provider-dashboard.html 200
 /provider/ /provider-dashboard.html 200
 /provider/login /provider-login.html 200

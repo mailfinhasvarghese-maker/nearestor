@@ -214,7 +214,7 @@ async function unlockDeliveryForAccount(){
   $("senderPhone").dataset.accountValue=data.account.phone||data.account.mobile||data.account.phone_number||"";
   $("addNewSender").textContent=senderDetails?"Use account sender details":"＋ Add new sender details";
 
-  $("signInLink").classList.add("hidden");$("myDeliveriesLink").classList.remove("hidden");
+  $("signInLink").classList.add("hidden");$("myDeliveriesLink")?.classList.remove("hidden");
   setTimeout(()=>map.invalidateSize(),100);
   loadAreas();
  }catch(error){
