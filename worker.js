@@ -560,7 +560,8 @@ export default {
       if (path === "/api/account/profiles" && request.method === "GET") {
         const account=await getAccount(request,env.DB);
         if(!account)return respond({error:"Please sign in."},401);
-        const profiles=[{type:"customer",label:"Customer",url:"/index.html"}];
+        const profiles=[];
+        if(account.role==="customer")profiles.push({type:"customer",label:"Customer",url:"/index.html"});
         if(account.provider_id)profiles.push({type:"provider",label:"Service Provider",url:"/provider/"});
         if(account.role==="admin"||account.role==="staff")profiles.push({type:"admin",label:"Administration",url:"/admin-dashboard.html"});
         return respond({ecosystem:"marketplace",profiles,active_role:account.role,account:{email:account.email,display_name:account.display_name}});
