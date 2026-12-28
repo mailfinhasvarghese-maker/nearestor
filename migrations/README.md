@@ -121,6 +121,8 @@ sessions and signs the user in with a new session.
 
 - `0011_store_business_category.sql` adds the required business category field to store profiles for unified shop/restaurant registration. It is additive and does not alter existing records.
 
+- `0013_store_cod_collection.sql` adds the store-confirmed per-item price snapshot and records the collection method, total COD amount and timestamp for store-linked delivery settlements. It is additive only and has not been applied to production. Apply it manually only after a verified backup and explicit review; do not use the generic Wrangler migration runner while the production migration ledger remains unreconciled.
+
 - `0012_legal_acceptances.sql` adds an append-only, versioned legal-consent
   ledger linked to `user_accounts`. It records policy key/version, account
   role, acceptance timestamp, request IP and user-agent metadata. It is additive
