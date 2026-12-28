@@ -2261,7 +2261,7 @@ export default {
         const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"Store profile not found."},404);
         const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
-        if(!storeName||!phone||!address||!district)return respond({error:"Store name, phone, address and district are required."},400);
+        if(!storeName||!phone||!address||!district||!town||!Number.isFinite(lat)||!Number.isFinite(lng)||lat===0&&lng===0)return respond({error:"Store name, phone, complete pickup address, district, town/locality and shop map location are required."},400);
         await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
         return respond({ok:true});
       }
