@@ -8,6 +8,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FILES = [
     "index.html",
+    "provider-register.html",
+    "delivery-login.html",
     "account-switch.html",
     "reset-password.html",
     "delivery-partner.html",
