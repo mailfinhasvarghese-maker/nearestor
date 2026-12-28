@@ -1,5 +1,5 @@
-/category /category.html 200
-/category/ /category.html 200
+/category /category.html 301
+/category/ /category.html 301
 /provider /provider-dashboard.html 200
 /provider/ /provider-dashboard.html 200
 /provider/login /provider-login.html 200
