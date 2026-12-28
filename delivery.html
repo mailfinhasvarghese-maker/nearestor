@@ -170,7 +170,7 @@ async function unlockDeliveryForAccount(){
   const response=await fetch(API+"/api/auth/me",{headers:{Authorization:"Bearer "+token}});
   authStatus=response.status;
   const data=await response.json();
-  if(!response.ok||!data.account||!["customer","provider"].includes(data.account.role))throw Error("Please sign in with your Nearestor customer account.");
+  if(!response.ok||!data.account)throw Error("Please sign in to your Nearestor account.");
   $("deliveryAuthGate").classList.add("hidden");$("deliveryWorkspace").classList.remove("hidden");
   $("accountStatus").textContent="Signed in as "+(data.account.display_name||data.account.email)+". Your delivery requests will be linked to this Nearestor account.";
   try{
