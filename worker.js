@@ -2337,6 +2337,7 @@ export default {
       if (path === "/api/store/order-intents" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to place a store order."},401);
         const body=await request.json(),storeId=Number(body.store_id),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60),addressId=Number(body.delivery_address_id);
+        if(body.delivery_address_confirmed!==true)return respond({error:"Please review and confirm the delivery address before placing the order."},400);
         if(!Number.isInteger(addressId)||addressId<1)return respond({error:"Select a delivery address."},400);
         const deliveryAddress=await env.DB.prepare("SELECT id,recipient_name,phone,address_line,building,floor,unit,locality,landmark,latitude,longitude FROM customer_addresses WHERE id=? AND account_id=?").bind(addressId,account.id).first();
         if(!deliveryAddress)return respond({error:"Selected delivery address was not found. Please choose a saved address."},404);
