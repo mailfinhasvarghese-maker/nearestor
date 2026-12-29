@@ -1,7 +1,15 @@
 -- Allow the stock-arrangement workflow to use the stock_arranging order state.
--- Rebuild the order header while preserving all existing columns and rows.
--- Child tables (store_order_items and delivery_settlements) retain their
--- references to the stable store_order_intents table name.
+-- Preserve dependent order-item rows while rebuilding the parent order table.
+-- delivery_settlements is retained in place; its current row count must be zero
+-- before this migration is applied because it has a NO ACTION foreign key.
+
+-- Save the child rows first. Dropping store_order_intents while this child table
+-- exists would invoke ON DELETE CASCADE and erase these records.
+CREATE TABLE store_order_items_backup AS
+SELECT * FROM store_order_items;
+
+DROP TABLE store_order_items;
+
 PRAGMA defer_foreign_keys = ON;
 
 CREATE TABLE store_order_intents_rebuild (
@@ -63,6 +71,32 @@ FROM store_order_intents;
 DROP TABLE store_order_intents;
 ALTER TABLE store_order_intents_rebuild RENAME TO store_order_intents;
 
+-- Recreate the child table and restore every saved row and its original ID.
+CREATE TABLE store_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES store_order_intents(id) ON DELETE CASCADE,
+  product_id INTEGER REFERENCES store_products(id),
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100),
+  quoted_unit_price_inr REAL,
+  agreed_unit_price_inr REAL,
+  line_total_inr REAL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO store_order_items (
+  id,order_id,product_id,product_name,quantity,
+  quoted_unit_price_inr,agreed_unit_price_inr,line_total_inr,created_at
+)
+SELECT
+  id,order_id,product_id,product_name,quantity,
+  quoted_unit_price_inr,agreed_unit_price_inr,line_total_inr,created_at
+FROM store_order_items_backup;
+
+DROP TABLE store_order_items_backup;
+
+CREATE INDEX IF NOT EXISTS idx_store_order_items_order
+  ON store_order_items(order_id,id);
 CREATE INDEX IF NOT EXISTS idx_store_order_intents_store
   ON store_order_intents(store_id,status,created_at);
 CREATE INDEX IF NOT EXISTS idx_store_order_intents_customer
