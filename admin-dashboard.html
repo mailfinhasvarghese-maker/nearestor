@@ -14,7 +14,7 @@ a,.link,.accent{color:#20B486}
 
 </style>
 <link rel="stylesheet" href="/assets/ops.css?v=1">
-<link rel="stylesheet" href="/assets/site-header.css?v=15"><link rel="stylesheet" href="/assets/action-feedback.css?v=1">
+<link rel="stylesheet" href="/assets/site-header.css?v=15"><link rel="stylesheet" href="/assets/action-feedback.css?v=3">
 </head><body><script src="/assets/site-header.js?v=10" data-workspace="admin"></script>
 <header class="top"><div class="wrap topin"><div><div class="brand">Nearestor Admin</div><div id="who" class="muted">Staff and marketplace management</div></div><div class="actions" style="margin:0"><a class="btn soft" id="deliverySetupLink" href="/delivery-admin.html" style="text-decoration:none">Delivery setup</a><button class="btn outline" id="signout" type="button" onclick="(function(){var t=localStorage.getItem('nattukaar_token');localStorage.removeItem('nattukaar_token');if(t){fetch('https://api.nearestor.com/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+t},keepalive:true}).catch(function(){});}window.location.replace('/');})()">Sign out</button></div></div></header>
 <main class="wrap"><div id="message" class="banner hidden"></div>
@@ -91,6 +91,6 @@ $('roleForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=Ob
 $('staffForm').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.currentTarget));try{const d=await api('/api/admin/staff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});say('staffStatus',d.message,true);e.currentTarget.reset();}catch(err){say('staffStatus',err.message);}};
 $('categoryReset').onclick=()=>{resetForm('categoryForm');$('categoryIcon').value='';$('categoryIconFile').value='';updateCategoryIconPreview();};$('roleReset').onclick=()=>{resetForm('roleForm');renderPermissions();};$('goHome').onclick=()=>location.href='/';$('signout').onclick=()=>{const currentToken=localStorage.getItem('nattukaar_token');localStorage.removeItem('nattukaar_token');token='';location.replace('/');if(currentToken){fetch(API+'/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+currentToken},keepalive:true}).catch(()=>{});}};updateCategoryIconPreview();init();
 </script><script src="/nattukaar-i18n.js"></script>
-<script src="/assets/action-feedback.js?v=1" defer></script>
+<script src="/assets/action-feedback.js?v=3" defer></script>
 </body>
 </html>
