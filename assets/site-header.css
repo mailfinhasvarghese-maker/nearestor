@@ -196,3 +196,39 @@ header.nav .header-search input:focus,header.nav .header-search input:focus-visi
 header.nav .header-search:focus-within{box-shadow:0 0 0 3px rgba(32,180,134,.55)!important}
 
 .nz-footer .nz-legal a{color:#176b4d;font-weight:700;text-decoration:none}
+
+/* Workspace pages (provider, store, delivery, admin): slim header, same footer. */
+body.nzw{display:block!important;margin:0!important;padding:0!important;min-height:100vh}
+body.nzw>main{min-height:calc(100vh - 220px)}
+header.nav.nzw-head>.nav-inner{display:flex!important;justify-content:space-between!important;align-items:center!important;grid-template-rows:none!important;min-height:60px!important;gap:8px!important}
+header.nav.nzw-head .links{display:flex!important;gap:8px!important}
+header.nav.nzw-head .links [hidden]{display:none!important}
+header.nav.nzw-head .links .auth-open-btn:not([hidden]){display:inline-flex!important}
+header.nav.nzw-head #nzLogout{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;margin:0;padding:6px 10px;border:1px solid #2a5286;border-radius:11px;background:#2a5286;color:#fff;font:700 12px "Plus Jakarta Sans",sans-serif;cursor:pointer}
+header.nav.nzw-head #nzLogout svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:520px){
+ header.nav.nzw-head .brand-wordmark{display:none!important}
+ header.nav.nzw-head .links{gap:5px!important}
+ header.nav.nzw-head .links .auth-open-btn{min-width:0!important}
+ header.nav.nzw-head #nzLogout{padding:6px 8px;font-size:11px}
+}
+@media(max-width:380px){header.nav.nzw-head #authButtonLabel,header.nav.nzw-head #nzLogout span{display:none!important}}
+html body.nzw>header.nzw-tools{position:static!important;background:#fff!important;color:#173c69!important;border-bottom:1px solid #e5eaf0!important;box-shadow:none!important;height:auto!important;min-height:0!important;padding:8px 0!important;margin:0!important}
+html body.nzw>header.nzw-tools .muted,html body.nzw>header.nzw-tools small{color:#173c69!important}
+html body.nzw>header.nzw-tools .wrap,html body.nzw>header.nzw-tools .topin{min-height:0!important;height:auto!important;padding-top:0!important;padding-bottom:0!important;flex-wrap:wrap;gap:8px}
+html body.nzw>header.nzw-tools .actions,html body.nzw>header.nzw-tools .nav-actions{margin:0!important;flex-wrap:wrap}
+html body.nzw>header.nzw-tools .btn,html body.nzw>header.nzw-tools button,html body.nzw>header.nzw-tools a{background:#e8f6f1!important;border:1px solid #e8f6f1!important;color:#176b4d!important}
+html body.nzw .nzw-gone,#nattukaarLanguageControl,body.nzw label[for="providerLanguageSelect"],body.nzw #providerLanguageSelect{display:none!important}
+/* Store and store-admin pages in the brand colours. */
+body.nzw.nzw-plain .btn:not(.reject):not(.approved),body.nzw.nzw-plain main button:not(.reject):not(.approved):not(.tabs button){background:#176b4d;color:#fff;border-radius:12px}
+body.nzw.nzw-plain .tabs button{border-radius:999px;background:#fff;color:#173c69;border:1px solid #dfe6eb}
+body.nzw.nzw-plain .tabs button.active{background:#173c69;border-color:#173c69;color:#fff}
+body.nzw.nzw-plain .card,body.nzw.nzw-plain .panel,body.nzw.nzw-plain .table-wrap{border-radius:18px;border-color:#e6edf2;box-shadow:0 8px 24px #173c6912}
+body.nzw.nzw-plain .table th{background:#e8f6f1}
+/* Pages that style ".wrap" as a card must not reshape the header and footer. */
+body.nzw header.nav.nzw-head>.nav-inner.wrap{margin:0 auto!important;padding:8px 0!important;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+body.nzw .nz-footer .footer-inner.wrap{margin:0 auto!important;padding:0!important;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+body.nzw.nzw-plain>.wrap{box-sizing:border-box}
+html body.nzw>header.nzw-tools>div{box-sizing:border-box;width:min(1120px,calc(100% - 28px))!important;margin:0 auto!important;padding-left:0!important;padding-right:0!important}
+html body.nzw>header.nzw-tools.nzw-gone{display:none!important}
+body.nzw.nzw-plain>main.wrap{min-height:0}

@@ -10,17 +10,15 @@
 :root{--navy:#173C69;--navy-dark:#102B4D;--teal:#20B486;--ink:#172B3A;--muted:#64748B;--line:#E1EAE6;--paper:#F7FAF9}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:95px}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.7 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 a{color:var(--navy)}.wrap{width:min(1120px,calc(100% - 32px));margin:auto}
-header{position:sticky;top:0;z-index:5;background:#ffffffed;border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
-.nav{height:68px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font-size:21px;font-weight:850;letter-spacing:-.5px;color:var(--ink);text-decoration:none}.brand-mark{display:inline-grid;place-items:center;width:35px;height:35px;margin-right:8px;border-radius:11px;background:var(--navy);color:white}.back{font-size:13px;font-weight:700;text-decoration:none}
 .hero{padding:44px 0 30px;background:linear-gradient(135deg,#fff,#eaf6f1)}.eyebrow{color:var(--navy);font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.hero h1{font-size:clamp(34px,5vw,48px);letter-spacing:-1.7px;line-height:1.1;margin:9px 0}.hero p{max-width:700px;color:var(--muted);margin:0}
 .notice{margin:22px 0;padding:14px 16px;border:1px solid #ead9ad;background:#fff9e9;border-radius:12px;color:#6e5522;font-size:13px}
 .layout{display:grid;grid-template-columns:255px minmax(0,1fr);gap:25px;padding:24px 0 60px}.side{position:sticky;top:88px;align-self:start;max-height:calc(100vh - 110px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:15px;padding:15px}.side strong{display:block;margin:0 0 9px;font-size:13px}.side a{display:block;padding:7px 9px;border-radius:8px;color:#405466;text-decoration:none;font-size:12px;line-height:1.4}.side a:hover{background:#edf7f2;color:var(--navy)}
-main{min-width:0}.doc{background:#fff;border:1px solid var(--line);border-radius:15px;padding:25px;margin:0 0 17px;scroll-margin-top:90px}.doc h2{font-size:23px;line-height:1.25;letter-spacing:-.5px;margin:0 0 7px}.doc h3{font-size:15px;margin:21px 0 5px}.doc p,.doc li{font-size:13px;color:#425466}.doc ul{padding-left:20px}.meta{font-size:11px;color:var(--muted);margin-bottom:18px}.doc p:first-of-type{margin-top:10px}.contact{padding:15px;background:#f1f8f5;border-radius:10px;margin-top:18px;font-size:13px}.small{font-size:11px;color:var(--muted)}footer{background:#fff;border-top:1px solid var(--line);padding:22px 0;color:var(--muted);font-size:12px}
-@media(max-width:760px){.layout{grid-template-columns:1fr;gap:14px}.side{position:static;max-height:none;display:grid;grid-template-columns:1fr 1fr;gap:2px}.side strong{grid-column:1/-1}.doc{padding:19px}.nav{height:60px}}
+main{min-width:0}.doc{background:#fff;border:1px solid var(--line);border-radius:15px;padding:25px;margin:0 0 17px;scroll-margin-top:90px}.doc h2{font-size:23px;line-height:1.25;letter-spacing:-.5px;margin:0 0 7px}.doc h3{font-size:15px;margin:21px 0 5px}.doc p,.doc li{font-size:13px;color:#425466}.doc ul{padding-left:20px}.meta{font-size:11px;color:var(--muted);margin-bottom:18px}.doc p:first-of-type{margin-top:10px}.contact{padding:15px;background:#f1f8f5;border-radius:10px;margin-top:18px;font-size:13px}.small{font-size:11px;color:var(--muted)}
+@media(max-width:760px){.layout{grid-template-columns:1fr;gap:14px}.side{position:static;max-height:none;display:grid;grid-template-columns:1fr 1fr;gap:2px}.side strong{grid-column:1/-1}.doc{padding:19px}}
 </style>
-</head>
+<link rel="stylesheet" href="/assets/site-header.css?v=15"><link rel="stylesheet" href="/assets/portal.css?v=1"></head>
 <body>
-<header><div class="wrap nav"><a class="brand" href="/"><span class="brand-mark">N</span>Nearestor</a><a class="back" href="/">← Back to Nearestor</a></div></header>
+<script src="/assets/site-header.js?v=10"></script>
 <section class="hero"><div class="wrap"><div class="eyebrow">Trust & transparency</div><h1>Legal Centre</h1><p>Terms, privacy information and policies for people who use Nearestor to discover local services, businesses, independent providers and delivery-related services.</p></div></section>
 <div class="wrap">
 <div class="notice"><strong>Publication note:</strong> Nearestor is currently operated independently under the Nearestor brand from Kerala, India. It is not presented here as an incorporated company. These documents are initial platform terms and should receive an India/Kerala legal review before being treated as final legal advice. A complete postal address and the owner's legal identity should be added to the operator disclosure before formal publication.</div>
@@ -68,5 +66,5 @@ main{min-width:0}.doc{background:#fff;border:1px solid var(--line);border-radius
 <section class="doc" id="cookies"><h2>Cookie Policy</h2><p>Nearestor may use essential cookies and similar technologies for login sessions, security and core website functionality. Preference cookies may remember settings such as language. Analytics or third-party cookies may be used only where those services are enabled and subject to applicable consent requirements. Users can manage cookie permissions through browser settings; disabling essential cookies may affect platform functionality. This policy should be updated if the website's actual cookie and analytics configuration changes.</p></section>
 </main>
 </div></div>
-<footer><div class="wrap">© Nearestor · Independently operated under the Nearestor brand from Kerala, India · <a href="mailto:legal@nearestor.com">legal@nearestor.com</a></div></footer>
+
 </body></html>

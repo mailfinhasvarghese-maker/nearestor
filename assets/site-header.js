@@ -1,18 +1,17 @@
 /* Nearestor shared header, footer and language. The only copy: edit here, not in pages.
    Load it without defer, exactly where the header should appear. */
 (function(){
- /* Operational workspaces have their own role-specific headers and navigation.
-    Do not inject the public marketplace header, footer or customer mobile navigation. */
- const workspacePaths=new Set(['/provider-dashboard.html','/delivery-account-switch.html','/delivery-person.html','/delivery-partner.html','/delivery-operations.html']);
- if(workspacePaths.has(location.pathname)){document.documentElement.classList.add('nz-workspace-page');return;}
+ /* Provider, store, delivery and admin pages ask for the slim header with data-workspace:
+    logo, notifications, language, account and logout. Customer pages get the full header. */
+ const workspace=document.currentScript.dataset.workspace||'';
 
  const HEADER="<header class=\"nav\">\n  <div class=\"wrap nav-inner\">\n    <a class=\"brand\" href=\"/\" aria-label=\"Nearestor — Services Nearby, Always\">\n      <svg class=\"brand-mark\" viewBox=\"0 0 40 40\" role=\"img\" aria-label=\"Nearestor\"><path d=\"M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z\" fill=\"#20B486\"/><path d=\"M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z\" fill=\"#fff\"/></svg>\n      <span class=\"brand-wordmark\">Nearestor</span>\n    </a>\n    <button class=\"btn outline search-locally-btn\" id=\"searchLocallyBtn\" type=\"button\" aria-label=\"Search locally\" title=\"Search locally\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z\"></path><circle cx=\"12\" cy=\"10\" r=\"2.5\"></circle></svg><span>Search Locally</span></button>\n    <div class=\"header-search-wrap\">\n      <form class=\"header-search\" id=\"headerSearchForm\" role=\"search\" aria-label=\"Search Nearestor services\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.8\" cy=\"10.8\" r=\"7\"></circle><path d=\"m16 16 5 5\"></path></svg>\n        <span class=\"header-search-input-wrap\"><input id=\"headerSearchInput\" type=\"search\" placeholder=\"Search services or providers\" aria-label=\"Search services, providers or locations\" autocomplete=\"off\"><span class=\"rotating-search-placeholder\" id=\"rotatingSearchPlaceholder\" aria-hidden=\"true\"></span></span>\n        <button class=\"voice-search-toggle\" id=\"voiceSearchToggle\" type=\"button\" aria-label=\"Search by voice\" title=\"Search by voice\" aria-pressed=\"false\" onclick=\"if(window.startVoiceSearch){startVoiceSearch();}return false;\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"12\" rx=\"3\"></rect><path d=\"M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8\"></path></svg></button>\n        <button class=\"advanced-search-toggle\" id=\"advancedSearchToggle\" type=\"button\" aria-label=\"Advanced search\" title=\"Advanced search\" aria-expanded=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 7h9M17 7h3M4 17h3M11 17h9\"></path><circle cx=\"15\" cy=\"7\" r=\"2\"></circle><circle cx=\"9\" cy=\"17\" r=\"2\"></circle></svg></button>\n      </form>\n      <div id=\"headerSearchSuggestions\" role=\"listbox\" class=\"header-search-suggestions\"></div>\n    </div>\n    <nav class=\"links\" aria-label=\"Language and account\">\n      <div class=\"nz-notify\"><button type=\"button\" id=\"nzBell\" aria-label=\"Notifications\" aria-expanded=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9\"/><path d=\"M10 21h4\"/></svg><b id=\"nzBadge\" hidden></b></button><div id=\"nzPanel\" hidden></div></div><button class=\"auth-open-btn\" id=\"authOpen\" type=\"button\" aria-label=\"Login\" title=\"Login\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"8\" r=\"4\"></circle><path d=\"M4 21a8 8 0 0 1 16 0\"></path></svg><span id=\"authButtonLabel\">Login</span></button>\n          <div class=\"guest-language-control\" id=\"guestLanguageControl\">\n        <button type=\"button\" id=\"guestLanguageButton\" aria-label=\"Change language\" title=\"Change language\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\"></path></svg><span id=\"nzLangLabel\">EN</span></button>\n        <div class=\"guest-language-menu\" id=\"guestLanguageMenu\" hidden><button type=\"button\" data-lang=\"en\" data-guest-language=\"en\">English</button><button type=\"button\" data-lang=\"ml\" data-guest-language=\"ml\">മലയാളം</button><button type=\"button\" data-lang=\"hi\" data-guest-language=\"hi\">हिन्दी</button></div>\n      </div>\n    </nav>\n  </div>\n</header>";
  const FOOTER="<footer class=\"footer nz-footer\">\n  <div class=\"wrap footer-inner\">\n    <a class=\"brand\" href=\"/\" aria-label=\"Nearestor — Services Nearby, Always\"><svg class=\"brand-mark\" viewBox=\"0 0 40 40\" role=\"img\" aria-label=\"Nearestor\"><path d=\"M20 3.5c-8 0-14.5 6.4-14.5 14.3C5.5 28.4 20 37 20 37s14.5-8.6 14.5-19.2C34.5 9.9 28 3.5 20 3.5Z\" fill=\"#20B486\"/><path d=\"M13 25V14h3.1l7.8 7.2V14H27v11h-3.1l-7.8-7.2V25Z\" fill=\"#fff\"/></svg><span class=\"brand-wordmark\">Nearestor</span></a>\n    <span data-nz=\"designed\">Designed for Kerala</span>\n    <span>© <span class=\"nz-year\"></span> Nearestor</span>\n    <span class=\"nz-legal\"><a href=\"/legal.html\">Terms &amp; Policies</a> · <a href=\"mailto:legal@nearestor.com\">Legal contact</a></span>\n  </div>\n</footer>";
  const BOTTOM="<nav class=\"nz-bottom\" aria-label=\"Main mobile navigation\">\n <a href=\"/\" data-nz-nav=\"home\" aria-label=\"Home\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z\"/></svg><span data-nz=\"home\">Home</span></a>\n <a href=\"/categories.html\" data-nz-nav=\"categories\" aria-label=\"Categories\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg><span data-nz=\"categories\">Categories</span></a>\n <a href=\"/account.html\" data-nz-nav=\"account\" aria-label=\"Account\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 8 0 0 1 16 0\"/></svg><span data-nz=\"account\">Account</span></a>\n <a href=\"/orders.html\" data-nz-nav=\"orders\" aria-label=\"Orders\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 3h12v18l-6-3-6 3z\"/><path d=\"M9 8h6M9 12h6\"/></svg><span data-nz=\"orders\">Orders</span></a>\n</nav>";
  const TEXT={
-  en:{login:'Login',account:'Account',local:'Search Locally',search:'Search services or providers',designed:'Designed for Kerala',home:'Home',categories:'Categories',orders:'Orders',myOrders:'My Orders'},
-  ml:{myOrders:'എന്റെ ഓർഡറുകൾ',login:'ലോഗിൻ',account:'അക്കൗണ്ട്',local:'സമീപത്ത് തിരയുക',search:'സേവനങ്ങൾ തിരയുക',designed:'കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത്',home:'ഹോം',categories:'വിഭാഗങ്ങൾ',orders:'ഓർഡറുകൾ'},
-  hi:{myOrders:'मेरे ऑर्डर',login:'लॉगिन',account:'अकाउंट',local:'आस-पास खोजें',search:'सेवाएँ खोजें',designed:'केरल के लिए बनाया गया',home:'होम',categories:'श्रेणियाँ',orders:'ऑर्डर'}
+  en:{logout:'Logout',login:'Login',account:'Account',local:'Search Locally',search:'Search services or providers',designed:'Designed for Kerala',home:'Home',categories:'Categories',orders:'Orders',myOrders:'My Orders'},
+  ml:{logout:'ലോഗൗട്ട്',myOrders:'എന്റെ ഓർഡറുകൾ',login:'ലോഗിൻ',account:'അക്കൗണ്ട്',local:'സമീപത്ത് തിരയുക',search:'സേവനങ്ങൾ തിരയുക',designed:'കേരളത്തിനായി രൂപകൽപ്പന ചെയ്തത്',home:'ഹോം',categories:'വിഭാഗങ്ങൾ',orders:'ഓർഡറുകൾ'},
+  hi:{logout:'लॉगआउट',myOrders:'मेरे ऑर्डर',login:'लॉगिन',account:'अकाउंट',local:'आस-पास खोजें',search:'सेवाएँ खोजें',designed:'केरल के लिए बनाया गया',home:'होम',categories:'श्रेणियाँ',orders:'ऑर्डर'}
  };
  const LABEL={en:'EN',ml:'മലയാളം',hi:'हिन्दी'};
  const get=(store,key)=>{try{return window[store].getItem(key);}catch(e){return null;}};
@@ -27,7 +26,7 @@
 
  document.currentScript.insertAdjacentHTML('beforebegin',HEADER);
  const header=document.querySelector('header.nav');
- const legacy=['/','/index.html','/category.html'].includes(location.pathname);
+ const legacy=!workspace&&['/','/index.html','/category.html'].includes(location.pathname);
 
  function paint(){
   const current=document.documentElement.getAttribute('data-language')||language;
@@ -35,16 +34,18 @@
   const write=(node,value)=>{if(node&&node.textContent!==value)node.textContent=value;};
   write(document.getElementById('nzLangLabel'),LABEL[current]||'EN');
   if(!legacy){
-   write(document.getElementById('authButtonLabel'),token?t.account:t.login);
+   write(document.getElementById('authButtonLabel'),token||workspace?t.account:t.login);
   }
   write(header.querySelector('#searchLocallyBtn span'),t.local);
+  write(header.querySelector('#nzLogout span'),t.logout);
   const input=header.querySelector('#headerSearchInput');if(input)input.placeholder=t.search;
   document.querySelectorAll('[data-nz]').forEach(node=>write(node,t[node.dataset.nz]));
  }
 
  function finish(){
-  document.body.insertAdjacentHTML('beforeend',FOOTER+BOTTOM);
-  document.body.classList.add('nz-shell');
+  document.body.insertAdjacentHTML('beforeend',workspace?FOOTER:FOOTER+BOTTOM);
+  document.body.classList.add(workspace?'nzw':'nz-shell');
+  if(workspace)tidyWorkspace();
   document.querySelectorAll('.nz-year').forEach(n=>n.textContent=new Date().getFullYear());
   const path=location.pathname.replace(/\.html$/,'');
   const active=({'/':'home','/index':'home','/categories':'categories','/category':'categories','/account':'account','/orders':'orders'})[path];
@@ -55,12 +56,46 @@
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',finish);else finish();
 
  const sync=()=>{if(window.scrollY>80)header.classList.add('is-scrolled');else if(window.scrollY<10)header.classList.remove('is-scrolled');};
- sync();window.addEventListener('scroll',sync,{passive:true});
- if(token)header.classList.add('is-authenticated');
+ if(!workspace){sync();window.addEventListener('scroll',sync,{passive:true});}
+ if(token&&!workspace)header.classList.add('is-authenticated');
+
+ function setUpWorkspace(){
+  header.classList.add('nzw-head');
+  header.querySelector('.header-search-wrap').remove();
+  header.querySelector('#searchLocallyBtn').remove();
+  header.querySelector('.links').insertAdjacentHTML('beforeend','<button type="button" id="nzLogout" title="Logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9"/></svg><span>Logout</span></button>');
+  const account=header.querySelector('#authOpen'),logout=header.querySelector('#nzLogout'),notify=header.querySelector('.nz-notify');
+  account.title=account.ariaLabel='Account';
+  account.addEventListener('click',()=>{
+   const profile=document.querySelector('[data-provider-nav="accounts"]');
+   if(profile)profile.click();else location.href='/account.html';
+  });
+  logout.addEventListener('click',async()=>{
+   /* Use the page's own sign-out where it has one, so it behaves exactly as before. */
+   const own=document.querySelector('#signout,#signOut,#logout,#logoutBtn');
+   if(own){own.click();return;}
+   logout.disabled=true;
+   const keys=['nattukaar_token','nearestor_delivery_token'];
+   await Promise.all([...new Set(keys.map(key=>get('localStorage',key)).filter(Boolean))].map(session=>fetch('https://api.nearestor.com/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+session}}).catch(()=>{})));
+   keys.forEach(key=>{try{localStorage.removeItem(key);}catch(e){}});
+   location.href=({store:'/store/login/',delivery:'/delivery-login.html',provider:'/provider/login/'})[workspace]||'/';
+  });
+  const signedIn=()=>{const on=!!(get('localStorage','nattukaar_token')||get('localStorage','nearestor_delivery_token'));[account,logout,notify].forEach(node=>{if(node.hidden===on)node.hidden=!on;});};
+  signedIn();setInterval(signedIn,1000);
+ }
+ /* The page's own top bar keeps its other buttons, as a toolbar under the header. */
+ function tidyWorkspace(){
+  const bar=document.querySelector('body>header:not(.nav)');
+  if(!bar)return;
+  bar.classList.add('nzw-tools');
+  bar.querySelectorAll('.brand,.portal-brand,.site-brand-inner,#signout,#signOut,#logout,#logoutBtn,a.back[href="/"],a[href="/store/login/"]').forEach(node=>node.classList.add('nzw-gone'));
+  const useful=[...bar.querySelectorAll('a,button,select,#who')].some(node=>!node.closest('.nzw-gone'));
+  if(!useful)bar.classList.add('nzw-gone');
+ }
 
  /* Desktop header links: the same places the bottom bar offers on phones and tablets. */
  const deskLink=(href,key,icon)=>'<a class="nz-desk" href="'+href+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+icon+'</svg><span data-nz="'+key+'">'+TEXT.en[key]+'</span></a>';
- header.querySelector('#authOpen').insertAdjacentHTML('beforebegin',
+ if(!workspace)header.querySelector('#authOpen').insertAdjacentHTML('beforebegin',
   deskLink('/categories.html','categories','<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>')+
   deskLink('/orders.html','myOrders','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>')+
   (token?deskLink('/account.html','account','<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'):''));
@@ -101,7 +136,8 @@
  }
  detectRegion();
 
- if(!legacy){
+ if(workspace)setUpWorkspace();
+ else if(!legacy){
   header.querySelector('#headerSearchForm').addEventListener('submit',event=>{
    event.preventDefault();
    const query=header.querySelector('#headerSearchInput').value.trim();
