@@ -165,7 +165,7 @@ async function prefillStoreOrderDelivery(){
  const orderId=Number(new URLSearchParams(location.search).get("store_order_id"));
  if(!Number.isInteger(orderId)||orderId<1)return;
  try{
-  const data=await api("/api/store/my-orders");
+  let data;try{data=await api("/api/store/orders");}catch{data=await api("/api/store/my-orders");}
   const order=(data.orders||[]).find(x=>Number(x.id)===orderId);
   if(!order)throw Error("This store order could not be found in your account.");
   if(order.delivery_request_id){showStatus("A delivery request is already linked to this store order. You can track it from My Deliveries.");return;}
