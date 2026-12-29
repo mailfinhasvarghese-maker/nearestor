@@ -2363,7 +2363,7 @@ export default {
         const currentOrder=status==="confirmed"?await env.DB.prepare("SELECT quantity FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first():null;
         if(status==="confirmed"){
           const requested=Array.isArray(body.items)?body.items:[];
-          if(requested.length){const existing=await env.DB.prepare("SELECT id,quantity FROM store_order_items WHERE order_id=?").bind(id).all();if(!existing.results?.length||requested.length!==existing.results.length)return respond({error:"Order items changed. Refresh and try again."},409);let sum=0;for(const item of requested){const itemId=Number(item.id),price=Number(item.unit_price_inr),row=existing.results.find(x=>x.id===itemId);if(!row||!Number.isFinite(price)||price<0)return respond({error:"Enter a valid price for every item."},400);sum+=price*Number(row.quantity);itemPrices.push({id:itemId,price});}total=Math.round(sum*100)/100;
+          if(requested.length){const existing=await env.DB.prepare("SELECT id,quantity FROM store_order_items WHERE order_id=?").bind(id).all();if(!existing.results?.length||requested.length!==existing.results.length)return respond({error:"Order items changed. Refresh and try again."},409);let sum=0;for(const item of requested){const itemId=Number(item.id),price=Number(item.unit_price_inr),row=existing.results.find(x=>x.id===itemId);if(!row||!Number.isFinite(price)||price<0)return respond({error:"Enter a valid price for every item."},400);sum+=price*Number(row.quantity);itemPrices.push({id:itemId,price,quantity:Number(row.quantity)});}total=Math.round(sum*100)/100;
           }else{unitPrice=body.unit_price_inr==null?null:Number(body.unit_price_inr);total=currentOrder&&unitPrice!==null?Math.round(unitPrice*Number(currentOrder.quantity)*100)/100:null;if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0)return respond({error:"Enter a valid per-item price."},400);}
           if(!currentOrder||!Number.isFinite(total))return respond({error:"Order not found or invalid total."},400);
         }
@@ -2375,7 +2375,7 @@ export default {
           ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,unitPrice,total,id,store.id).run()
           :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
         if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);
-        if(status==="confirmed"&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*Number((itemPrices.find(y=>y.id===x.id),1))*100)/100,x.id,id)));
+        if(status==="confirmed"&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*x.quantity*100)/100,x.id,id)));
         return respond({ok:true});
       }
       if (path === "/api/store/reviews" && request.method === "GET") {
