@@ -5,7 +5,8 @@
 </style><link rel="manifest" href="/delivery-app.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Nearestor Delivery"><style>
 @media(max-width:600px){header .top{flex-direction:column;align-items:flex-start}header .actions{margin-top:0}}
 </style><style>body:has(#app.hidden) #signOut{display:none!important}</style><script src="/assets/auth-session.js?v=1"></script><link rel="stylesheet" href="/assets/ops.css?v=1">
-<link rel="stylesheet" href="/assets/site-header.css?v=15"></head><body><script src="/assets/site-header.js?v=10" data-workspace="delivery"></script>
+<link rel="stylesheet" href="/assets/site-header.css?v=15"><link rel="stylesheet" href="/assets/action-feedback.css?v=1">
+</head><body><script src="/assets/site-header.js?v=10" data-workspace="delivery"></script>
 <header><div class="wrap top"><div><div class="brand">Nearestor · Delivery</div><div class="muted">Partner request inbox</div></div><div class="actions"><a class="btn outline" href="/delivery-partner.html" style="text-decoration:none">Partner workspace</a><a class="btn outline" href="/account-switch.html" style="text-decoration:none">Switch account</a><button class="btn outline" id="signOut">Sign out</button></div></div></header>
 <main class="wrap">
 <section id="loginBox" class="hidden"><h2>Partner sign in</h2><p class="muted">Use your Nearestor delivery partner team account.</p><div class="field"><label>Email</label><input id="loginEmail" type="email" autocomplete="username"></div><div class="field"><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password"></div><div class="actions"><button class="btn primary" id="loginBtn">Sign in</button><button class="btn outline" type="button" id="forgotOpsPassword">Forgot password?</button></div><div id="loginStatus" class="notice hidden"></div></section>
@@ -31,4 +32,5 @@ $("loginBtn").addEventListener("click",async()=>{const status=$("loginStatus");s
 $("signOut").addEventListener("click",async()=>{try{if(token)await api("/api/auth/logout","POST",{});}catch(e){}localStorage.removeItem("nattukaar_token");localStorage.removeItem("nearestor_delivery_token");token="";showLogin("You have signed out.");});
 if(token){load();setInterval(()=>{if(token)load();},20000);}else showLogin();
 </script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/delivery-sw.js").catch(error=>console.warn("Delivery offline shell unavailable:",error)));}</script>
+<script src="/assets/action-feedback.js?v=1" defer></script>
 </body></html>
