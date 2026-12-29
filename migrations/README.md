@@ -132,3 +132,6 @@ sessions and signs the user in with a new session.
   not run the generic Wrangler migration runner. Review and apply this SQL
   manually to the production D1 database after taking a verified backup, then
   verify the table and indexes before deploying the Worker code.
+
+
+- `0014_store_order_items.sql` adds line-item records for multi-product, single-store customer carts. It is additive and retains the existing `store_order_intents` row as the order header for compatibility with delivery booking and settlement. **Not yet applied to production.** Take and verify a production backup, review and apply this SQL manually, then verify the table and index before deploying the Worker or Pages code. Do not use the generic Wrangler migration runner while the production migration ledger remains unreconciled.
