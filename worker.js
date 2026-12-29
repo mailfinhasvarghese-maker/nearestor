@@ -2377,8 +2377,8 @@ export default {
           if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
         }
         const r=status==="confirmed"
-          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,unitPrice,total,id,store.id).run()
-          :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
+          ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','stock_arranging')").bind(status,unitPrice,total,id,store.id).run()
+          :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup','stock_arranging')").bind(status,id,store.id).run();
         if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);
         if(status==="confirmed"&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*x.quantity*100)/100,x.id,id)));
         return respond({ok:true});
