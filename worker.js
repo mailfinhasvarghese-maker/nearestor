@@ -2352,7 +2352,8 @@ export default {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();if(!store)return respond({error:"Store profile not found."},404);
         const rows=await env.DB.prepare("SELECT id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,agreed_unit_price_inr,agreed_product_total_inr,product_payment_method,product_payment_status,product_payment_utr,delivery_charge_payer,delivery_fee_inr,status,created_at FROM store_order_intents WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(store.id).all();
-        return respond({orders:rows.results||[]});
+        const ids=(rows.results||[]).map(x=>x.id),items=ids.length?await env.DB.prepare("SELECT id,order_id,product_id,product_name,quantity,quoted_unit_price_inr,agreed_unit_price_inr,line_total_inr FROM store_order_items WHERE order_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY id").bind(...ids).all():{results:[]};
+        return respond({orders:(rows.results||[]).map(o=>({...o,items:(items.results||[]).filter(i=>i.order_id===o.id)}))});
       }
       if (path === "/api/store/order-status" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
@@ -2449,7 +2450,8 @@ export default {
       if (path === "/api/store/my-orders" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const rows=await env.DB.prepare("SELECT o.id,o.store_id,o.product_summary,o.quantity,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.product_payment_utr,o.delivery_charge_payer,o.delivery_fee_inr,o.delivery_request_id,o.created_at,s.store_name,s.phone,s.upi_id,s.upi_enabled,s.upi_verified,s.cod_enabled,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.customer_account_id=? ORDER BY o.created_at DESC LIMIT 100").bind(account.id).all();
-        return respond({orders:rows.results||[]});
+        const ids=(rows.results||[]).map(x=>x.id),items=ids.length?await env.DB.prepare("SELECT id,order_id,product_id,product_name,quantity,quoted_unit_price_inr,agreed_unit_price_inr,line_total_inr FROM store_order_items WHERE order_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY id").bind(...ids).all():{results:[]};
+        return respond({orders:(rows.results||[]).map(o=>({...o,items:(items.results||[]).filter(i=>i.order_id===o.id)}))});
       }
       if (path === "/api/store/order-payment" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
