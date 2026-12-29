@@ -160,6 +160,49 @@ function payload(){return {pickup_source:pickupSource(),pickup_business_id:state
 $("getQuotes").addEventListener("click",async()=>{const b=payload();if(!state.pickup||!state.dropoff||!b.pickup_panchayat_id||!b.dropoff_panchayat_id||(pickupSource()==="address"&&(!b.pickup_building||!b.pickup_locality))||!b.dropoff_building||!b.dropoff_locality||!b.category||!b.weight_kg){showStatus("Select both map locations and Panchayats, complete the required address details, and enter the parcel details.",true);return;}const btn=$("getQuotes");btn.disabled=true;btn.textContent="Calculating road distance…";try{const d=await api("/api/delivery/quotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});state.offers=d.offers||[];state.route=d.route;state.selected=null;$("routeSummary").textContent=d.route.distance_km.toFixed(1)+" km road distance · about "+Math.round(d.route.duration_minutes)+" min";if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(d.route.route,{color:"#20B486",weight:5,opacity:.85}).addTo(map);if(d.route.route.length)map.fitBounds(routeLine.getBounds().pad(.2));$("quoteList").innerHTML=state.offers.map((o,i)=>'<article class="quote" data-partner="'+o.partner_id+'"><div class="quote-head"><div><strong>'+esc(o.company_name)+'</strong><br><small>'+o.distance_km.toFixed(1)+' km · approx. '+o.duration_minutes+' min</small></div><div class="price">₹'+Number(o.price_inr).toFixed(0)+'</div></div>'+(i===0?'<small><strong>Best value among currently eligible partners</strong></small>':'')+(o.terms_text?'<p><small><strong>Partner terms:</strong> '+esc(o.terms_text)+'</small></p>':'')+'<p><small><strong>Cancellation fees:</strong> Request ₹'+o.cancellation_fees.requested+' · Accepted ₹'+o.cancellation_fees.accepted+' · Assigned ₹'+o.cancellation_fees.assigned+' · Picked up ₹'+o.cancellation_fees.picked_up+' · Out for delivery ₹'+o.cancellation_fees.out_for_delivery+'</small></p><button type="button" class="btn outline" data-select="'+o.partner_id+'">Choose this partner</button></article>').join("")||'<div class="empty">'+esc(d.availability_message||"No eligible delivery partners found. Please review the partner coverage and settings.")+'</div>';$("quotes").style.display="block";$("confirmBooking").disabled=true;showStatus(state.offers.length?"Choose a partner to continue.":(d.availability_message||"No eligible delivery partners found."),!state.offers.length);}catch(e){showStatus(e.message,true);}finally{btn.disabled=false;btn.textContent="Find delivery partners and prices";}});
 $("quoteList").addEventListener("click",e=>{const b=e.target.closest("[data-select]");if(!b)return;state.selected=Number(b.dataset.select);document.querySelectorAll(".quote").forEach(x=>x.classList.toggle("selected",Number(x.dataset.partner)===state.selected));$("confirmBooking").disabled=false;});
 $("confirmBooking").addEventListener("click",async()=>{if(!token){showStatus("Sign in to Nearestor before sending the delivery request.",true);return;}if(!state.selected)return;const btn=$("confirmBooking");btn.disabled=true;btn.textContent="Submitting…";try{const d=await api("/api/delivery/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload(),partner_id:state.selected,store_order_id:new URLSearchParams(location.search).get("store_order_id")||null,delivery_charge_payer:new URLSearchParams(location.search).get("delivery_charge_payer")||"customer"})});showStatus("Delivery request #"+d.request_id+" submitted to "+d.partner.company_name+". The request is saved and is waiting for partner acceptance.");btn.textContent="Request submitted";$("accountStatus").innerHTML='Request submitted successfully. <a href="/my-deliveries.html">Track your delivery</a>.';}catch(e){showStatus(e.message,true);btn.disabled=false;btn.textContent="Send delivery request";}});
+async function prefillStoreOrderDelivery(){
+ const orderId=Number(new URLSearchParams(location.search).get("store_order_id"));
+ if(!Number.isInteger(orderId)||orderId<1)return;
+ try{
+  const data=await api("/api/store/my-orders");
+  const order=(data.orders||[]).find(x=>Number(x.id)===orderId);
+  if(!order)throw Error("This store order could not be found in your account.");
+  if(order.delivery_request_id){showStatus("A delivery request is already linked to this store order. You can track it from My Deliveries.");return;}
+  if(order.status!=="confirmed"&&order.status!=="ready_for_pickup"){showStatus("The shop must confirm the order before arranging delivery.",true);return;}
+  if(!order.delivery_address_text)throw Error("This order has no saved delivery address. Please update the order address first.");
+  const address=order.delivery_address_text;
+  $("dropoffAddress").value=address;
+  $("dropoffBuilding").value=address;
+  $("dropoffLocality").value=[order.delivery_address_text].filter(Boolean).join(", ");
+  $("recipientName").value=order.customer_name||"";
+  $("recipientPhone").value=order.customer_phone||"";
+  if(order.delivery_latitude!==null&&order.delivery_longitude!==null){
+    chooseLocation("dropoff",{lat:order.delivery_latitude,lng:order.delivery_longitude,label:address});
+    const saved=await api("/api/account/addresses");
+    const match=(saved.addresses||[]).find(a=>Number(a.id)===Number(order.delivery_address_id));
+    if(match){
+      $("dropoffBuilding").value=match.building||match.address_line||"";
+      $("dropoffFloor").value=match.floor||"";
+      $("dropoffUnit").value=match.unit||"";
+      $("dropoffLocality").value=match.locality||"";
+      $("dropoffLandmark").value=match.landmark||"";
+      $("dropoffSavedAddress").value=String(match.id);
+    }
+  }else{
+    showStatus("Your order destination was loaded. Please place its destination pin on the map to continue.",true);
+  }
+  $("pickupAddress").value=[order.store_address,order.store_town,order.store_district].filter(Boolean).join(", ");
+  $("pickupBuilding").value=order.store_address||order.store_name||"";
+  $("pickupLocality").value=order.store_town||order.store_district||"";
+  if(order.store_latitude!==null&&order.store_longitude!==null){
+    chooseLocation("pickup",{lat:order.store_latitude,lng:order.store_longitude,label:$("pickupAddress").value});
+  }else{
+    showStatus("The customer's destination was loaded. Set the shop pickup pin on the map to continue.",true);
+  }
+  $("category").value="Other";
+  showStatus("Store order #"+order.id+" loaded. Shop pickup and customer destination are prefilled. Review the addresses, map pins and parcel details, then get delivery quotes.");
+ }catch(e){showStatus(e.message,true);}
+}
 function fillAccountContact(prefix){$(prefix+"Name").value=state.accountContact.name;$(prefix+"Phone").value=state.accountContact.phone;if(!state.accountContact.name&&!state.accountContact.phone)showStatus("Your account name or mobile number is not available. Update your Nearestor profile first.",true);}
 $("useSenderDetails").addEventListener("click",()=>fillAccountContact("sender"));
 $("useRecipientDetails").addEventListener("click",()=>fillAccountContact("recipient"));
@@ -207,7 +250,8 @@ async function unlockDeliveryForAccount(){
 
   $("signInLink").classList.add("hidden");$("myDeliveriesLink")?.classList.remove("hidden");
   setTimeout(()=>map.invalidateSize(),100);
-  loadAreas();
+  await loadAreas();
+  await prefillStoreOrderDelivery();
  }catch(error){
   if(authStatus===401){localStorage.removeItem(tokenKey);$("deliveryAuthGate").querySelector("p").textContent="Your Nearestor session has expired. Please sign in again to continue.";}
   else{$("deliveryAuthGate").querySelector("p").textContent="We could not verify your account right now. Your sign-in has been preserved; please retry in a moment.";}
