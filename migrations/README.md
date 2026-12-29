@@ -135,3 +135,5 @@ sessions and signs the user in with a new session.
 
 
 - `0014_store_order_items.sql` adds line-item records for multi-product, single-store customer carts. It is additive and retains the existing `store_order_intents` row as the order header for compatibility with delivery booking and settlement. **Not yet applied to production.** Take and verify a production backup, review and apply this SQL manually, then verify the table and index before deploying the Worker or Pages code. Do not use the generic Wrangler migration runner while the production migration ledger remains unreconciled.
+
+- `0015_store_order_delivery_address.sql` stores the selected customer address snapshot on each store order request. It is additive and must be backed up, manually applied and verified in production before deploying the checkout Worker. Do not use the generic Wrangler migration runner while the production migration ledger remains unreconciled.
