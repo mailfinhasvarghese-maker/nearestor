@@ -12,7 +12,8 @@ a,.link,.accent{color:#20B486}
 
 </style>
 <link rel="stylesheet" href="/assets/ops.css?v=1">
-<link rel="stylesheet" href="/assets/site-header.css?v=15"></head><body><script src="/assets/site-header.js?v=10" data-workspace="admin"></script>
+<link rel="stylesheet" href="/assets/site-header.css?v=15"><link rel="stylesheet" href="/assets/action-feedback.css?v=1">
+</head><body><script src="/assets/site-header.js?v=10" data-workspace="admin"></script>
 <header><div class="wrap top"><div><div class="brand">Nearestor Super Admin</div><div class="muted" id="who">Provider and category management</div></div><div class="actions" style="margin:0"><button id="home">Public site</button><button id="signout">Sign out</button></div></div></header>
 <main class="wrap main"><div id="message" class="banner hidden"></div><section id="denied" class="panel hidden"><h2>Super admin access required</h2><p class="muted">Sign in with the main super-admin account to manage every provider and service category.</p><button class="primary" id="goAdmin">Open admin dashboard</button></section>
 <div id="app" class="hidden"><div class="tabs"><button class="tab active" data-tab="categories">Service categories</button><button class="tab" data-tab="providers">All providers</button></div>
@@ -94,4 +95,5 @@ $('providerSearch').addEventListener('input',renderProviders);$('resetCategory')
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('categories').classList.toggle('hidden',b.dataset.tab!=='categories');$('providers').classList.toggle('hidden',b.dataset.tab!=='providers');});
 $('home').onclick=()=>location.href='/';$('goAdmin').onclick=()=>location.href='/admin-dashboard.html';$('signout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){}localStorage.removeItem('nattukaar_token');location.href='/';};init();
 </script><script src="/nattukaar-i18n.js"></script>
+<script src="/assets/action-feedback.js?v=1" defer></script>
 </body></html>
