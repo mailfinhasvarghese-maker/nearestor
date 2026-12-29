@@ -1,12 +1,13 @@
 name = "kerala-marketplace-api-v2"
 
-[triggers]
-crons = ["0 3 * * *"] # Daily at 08:30 Asia/Kolkata for stock-arrangement reminders
 main = "worker.js"
 compatibility_date = "2026-10-21"
 
 # Preserve dashboard-managed variables during Wrangler deployments.
 keep_vars = true
+
+[triggers]
+crons = ["0 3 * * *"] # Daily at 08:30 Asia/Kolkata for stock-arrangement reminders
 
 # Prevent deployments from succeeding if Google sign-in's secret is missing.
 [secrets]
