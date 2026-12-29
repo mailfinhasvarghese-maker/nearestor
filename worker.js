@@ -212,7 +212,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     if(!Number.isFinite(Number(order.store_latitude))||!Number.isFinite(Number(order.store_longitude))||!Number.isFinite(Number(order.delivery_latitude))||!Number.isFinite(Number(order.delivery_longitude)))return {created:false,reason:"location_coordinates_missing"};
     const pickup=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE active=1 AND LOWER(panchayat_name)=LOWER(?) AND LOWER(district)=LOWER(?)").bind(String(order.store_town||""),String(order.store_district||"")).all();
     if((pickup.results||[]).length!==1)return {created:false,reason:"shop_panchayat_unresolved"};
-    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude),order.store_district);
+    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
     if(!destination)return {created:false,reason:"customer_panchayat_unresolved"};
     const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.results[0].id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
     const quote=await calculateDeliveryQuotes(env,body);
