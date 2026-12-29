@@ -16,10 +16,8 @@
 /admin/roles/ /admin-roles.html 200
 /admin/staff /admin-dashboard.html 200
 /admin/staff/ /admin-dashboard.html 200
-/store /stores.html 200
-/store/ /stores.html 200
-/stores /stores.html 200
-/stores/ /stores.html 200
+/store /stores 301
+/store/ /stores 301
 /store/register /provider/register/?type=store 302
 /store/register/ /provider/register/?type=store 302
 /store/login /store-login.html 200
