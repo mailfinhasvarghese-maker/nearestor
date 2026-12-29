@@ -188,6 +188,56 @@ async function calculateDeliveryQuotes(env, body) {
   }
   return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
+
+async function resolveStoreOrderPanchayat(env,latitude,longitude,districtHint){
+  if(!Number.isFinite(Number(latitude))||!Number.isFinite(Number(longitude)))return null;
+  const data=await geoapifyRequest(env,"/v1/geocode/reverse",{lat:String(latitude),lon:String(longitude),format:"json",limit:"1"});
+  const p=data.results?.[0]||data.features?.[0]?.properties;
+  if(!p)return null;
+  const normalize=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const names=[p.suburb,p.village,p.town,p.city,p.county,p.name].filter(Boolean).map(normalize);
+  const districtNames=[p.state_district,p.county,p.district,p.city].filter(Boolean).map(normalize);
+  if(districtHint)districtNames.push(normalize(districtHint));
+  const rows=await env.DB.prepare("SELECT id,panchayat_name,district FROM delivery_panchayats WHERE active=1").all();
+  const matches=(rows.results||[]).filter(row=>{const name=normalize(row.panchayat_name),district=normalize(row.district);return name&&names.includes(name)&&(!districtNames.length||districtNames.includes(district));});
+  return matches.length===1?matches[0]:null;
+}
+async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
+  try{
+    const order=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.customer_name,o.customer_phone,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.delivery_address_text,o.delivery_latitude,o.delivery_longitude,o.delivery_request_id,s.store_name,s.phone AS store_phone,s.address AS store_address,s.town AS store_town,s.district AS store_district,s.latitude AS store_latitude,s.longitude AS store_longitude,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND s.status='active'").bind(orderId).first();
+    if(!order||order.status!=="ready_for_pickup")return {created:false,reason:"order_not_ready"};
+    if(order.delivery_request_id)return {created:true,request_id:order.delivery_request_id,already_created:true};
+    if(order.product_payment_method!=="cod"||order.product_payment_status!=="cod_selected"||order.cod_collection_mode!=="delivery_person")return {created:false,reason:"cod_collection_not_configured"};
+    if(!Number.isFinite(Number(order.agreed_product_total_inr))||Number(order.agreed_product_total_inr)<0)return {created:false,reason:"product_total_missing"};
+    if(order.store_latitude==null||order.store_longitude==null||order.delivery_latitude==null||order.delivery_longitude==null||![order.store_latitude,order.store_longitude,order.delivery_latitude,order.delivery_longitude].every(v=>Number.isFinite(Number(v))))return {created:false,reason:"location_coordinates_missing"};
+    const pickup=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE active=1 AND LOWER(panchayat_name)=LOWER(?) AND LOWER(district)=LOWER(?)").bind(String(order.store_town||""),String(order.store_district||"")).all();
+    if((pickup.results||[]).length!==1)return {created:false,reason:"shop_panchayat_unresolved"};
+    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
+    if(!destination)return {created:false,reason:"customer_panchayat_unresolved"};
+    const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.results[0].id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
+    const quote=await calculateDeliveryQuotes(env,body);
+    if(!quote.offers?.length)return {created:false,reason:"no_eligible_partner"};
+    for(const offer of quote.offers){
+      const payout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(offer.partner_id).first();
+      if(!payout||Number(payout.payout_inr)>Number(offer.price_inr))continue;
+      const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM store_order_intents WHERE id=? AND status='ready_for_pickup' AND delivery_request_id IS NULL)").bind(order.customer_account_id,offer.partner_id,[order.store_name,order.store_address,order.store_town,order.store_district].filter(Boolean).join(", "),Number(order.store_latitude),Number(order.store_longitude),pickup.results[0].id,order.delivery_address_text,Number(order.delivery_latitude),Number(order.delivery_longitude),destination.id,order.store_name,order.store_phone||"",order.customer_name,order.customer_phone,"Other",1,0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr,orderId).run();
+      if(!result.meta?.changes)continue;
+      const requestId=result.meta.last_row_id,personPayout=Number(payout.payout_inr);
+      await env.DB.prepare("INSERT INTO delivery_settlements (delivery_request_id,store_order_id,store_id,partner_id,product_total_inr,product_payment_method,product_payment_status,delivery_fee_inr,delivery_charge_payer,delivery_person_payout_inr,delivery_partner_due_inr,cod_collection_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(requestId,order.id,order.store_id,offer.partner_id,Number(order.agreed_product_total_inr),"cod","cod_selected",offer.price_inr,"customer",personPayout,Math.max(0,Number(offer.price_inr)-personPayout),order.cod_collection_mode).run();
+      await env.DB.prepare("UPDATE store_order_intents SET delivery_request_id=?,delivery_charge_payer='customer',delivery_fee_inr=?,status='delivery_booked',updated_at=CURRENT_TIMESTAMP WHERE id=? AND delivery_request_id IS NULL AND status='ready_for_pickup'").bind(requestId,offer.price_inr,orderId).run();
+      const setting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(offer.partner_id).first();
+      let dispatch=null,status="requested";
+      if(!setting||Number(setting.enabled)===1){
+        const accepted=await env.DB.prepare("UPDATE delivery_requests SET status='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(requestId,offer.partner_id).run();
+        if(accepted.meta?.changes){status="accepted";await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'accepted',?)").bind(requestId,offer.partner_id,actorId,"Automatically accepted for a ready store order.").run();dispatch=await autoAssignDelivery(env,offer.partner_id,requestId,actorId);}
+      }
+      await env.DB.prepare("INSERT INTO notifications(account_id,kind,ref_id,status,link) VALUES (?,'store_delivery_created',?,'pending','/my-deliveries.html')").bind(order.customer_account_id,requestId).run();
+      return {created:true,request_id:requestId,partner:offer.company_name,fee_inr:offer.price_inr,status,dispatch};
+    }
+    return {created:false,reason:"partner_payout_not_configured"};
+  }catch(error){console.error("Automatic store delivery creation failed",{order_id:orderId,message:String(error?.message||error).slice(0,220)});return {created:false,reason:"automatic_delivery_unavailable"};}
+}
+
 const LEGAL_POLICY_VERSION = "2026-12-28";
 function requiredLegalPolicies(role, extras=[]) {
   const rolePolicy = role === "provider" ? "provider" : role === "delivery_partner" ? "delivery_partner" : role === "delivery_person" ? "delivery_person" : "customer";
@@ -2366,23 +2416,22 @@ export default {
         const body=await request.json(),id=Number(body.id),status=String(body.status||"");
         if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled","stock_out_arranging"].includes(status))return respond({error:"Choose a valid order status."},400);if(status==="stock_out_arranging"){const days=Number(body.arrangement_days);if(!Number.isInteger(days)||days<1||days>10)return respond({error:"Choose an expected stock-arrangement period from 1 to 10 days."},400);const order=await env.DB.prepare("SELECT customer_account_id,status FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();if(!order||order.status!=="awaiting_shop_confirmation")return respond({error:"This order is no longer awaiting shop confirmation."},409);const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());const expected=new Date(date+"T00:00:00+05:30");expected.setDate(expected.getDate()+days);const expectedDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(expected);await env.DB.prepare("UPDATE store_order_intents SET status='stock_arranging',stock_arrangement_days=?,stock_expected_date=?,stock_customer_response='pending',stock_reminder_sent_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status='awaiting_shop_confirmation'").bind(days,expectedDate,id,store.id).run();await env.DB.prepare("INSERT INTO notifications(account_id,kind,ref_id,status,link) VALUES (?,'store_stock_arranged',?,'pending','/orders.html')").bind(order.customer_account_id,id).run();return respond({ok:true,expected_date:expectedDate,days});}
         let unitPrice=null,total=null,itemPrices=[];
-        const currentOrder=status==="confirmed"?await env.DB.prepare("SELECT quantity FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first():null;
-        if(status==="confirmed"){
+        const currentOrder=(status==="confirmed"||status==="ready_for_pickup")?await env.DB.prepare("SELECT quantity,status,stock_customer_response FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first():null;
+        if(status==="confirmed"||status==="ready_for_pickup"){
           const requested=Array.isArray(body.items)?body.items:[];
           if(requested.length){const existing=await env.DB.prepare("SELECT id,quantity FROM store_order_items WHERE order_id=?").bind(id).all();if(!existing.results?.length||requested.length!==existing.results.length)return respond({error:"Order items changed. Refresh and try again."},409);let sum=0;for(const item of requested){const itemId=Number(item.id),price=Number(item.unit_price_inr),row=existing.results.find(x=>x.id===itemId);if(!row||!Number.isFinite(price)||price<0)return respond({error:"Enter a valid price for every item."},400);sum+=price*Number(row.quantity);itemPrices.push({id:itemId,price,quantity:Number(row.quantity)});}total=Math.round(sum*100)/100;
           }else{unitPrice=body.unit_price_inr==null?null:Number(body.unit_price_inr);total=currentOrder&&unitPrice!==null?Math.round(unitPrice*Number(currentOrder.quantity)*100)/100:null;if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0)return respond({error:"Enter a valid per-item price."},400);}
           if(!currentOrder||!Number.isFinite(total))return respond({error:"Order not found or invalid total."},400);
         }
-        if(status==="ready_for_pickup"){
-          const current=await env.DB.prepare("SELECT product_payment_method,product_payment_status,agreed_product_total_inr FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
-          if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
-        }
+        if(status==="ready_for_pickup"&&currentOrder?.status==="stock_arranging"&&currentOrder.stock_customer_response!=="agreed")return respond({error:"The customer must agree to the stock arrangement before pickup readiness."},409);
         const r=status==="confirmed"
           ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','stock_arranging')").bind(status,unitPrice,total,id,store.id).run()
-          :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup','stock_arranging')").bind(status,id,store.id).run();
+          :status==="ready_for_pickup"
+            ?await env.DB.prepare("UPDATE store_order_intents SET status='ready_for_pickup',agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('confirmed','stock_arranging')").bind(unitPrice,total,id,store.id).run()
+            :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup','stock_arranging')").bind(status,id,store.id).run();
         if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);
-        if(status==="confirmed"&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*x.quantity*100)/100,x.id,id)));
-        return respond({ok:true});
+        if((status==="confirmed"||status==="ready_for_pickup")&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*x.quantity*100)/100,x.id,id)));
+        if(status==="ready_for_pickup"){const order=await env.DB.prepare("SELECT customer_account_id FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();if(order?.customer_account_id)await env.DB.prepare("INSERT INTO notifications(account_id,kind,ref_id,status,link) VALUES (?,'store_ready_for_pickup',?,'pending','/orders.html')").bind(order.customer_account_id,id).run();const automaticDelivery=await createAutomaticStoreOrderDelivery(env,id,account.id);return respond({ok:true,product_total_inr:total,payment_method:"cod",automatic_delivery:automaticDelivery});}
       }
       if (path === "/api/store/reviews" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
