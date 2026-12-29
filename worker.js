@@ -2336,13 +2336,17 @@ export default {
       }
       if (path === "/api/store/order-intents" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to place a store order."},401);
-        const body=await request.json(),storeId=Number(body.store_id),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60);
+        const body=await request.json(),storeId=Number(body.store_id),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60),addressId=Number(body.delivery_address_id);
+        if(!Number.isInteger(addressId)||addressId<1)return respond({error:"Select a delivery address."},400);
+        const deliveryAddress=await env.DB.prepare("SELECT id,recipient_name,phone,address_line,building,floor,unit,locality,landmark,latitude,longitude FROM customer_addresses WHERE id=? AND account_id=?").bind(addressId,account.id).first();
+        if(!deliveryAddress)return respond({error:"Selected delivery address was not found. Please choose a saved address."},404);
         const items=Array.isArray(body.items)?body.items:[];
         if(!Number.isInteger(storeId)||storeId<1||!name||!phone||!items.length||items.length>100)return respond({error:"Choose products and enter customer contact details."},400);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND status='active'").bind(storeId).first();if(!store)return respond({error:"Store is not available."},404);
         const clean=[];for(const item of items){const productId=Number(item.product_id),qty=Number(item.quantity);if(!Number.isInteger(productId)||productId<1||!Number.isInteger(qty)||qty<1||qty>100)return respond({error:"Invalid product or quantity in cart."},400);const product=await env.DB.prepare("SELECT id,name,price_inr FROM store_products WHERE id=? AND store_id=? AND available=1").bind(productId,storeId).first();if(!product)return respond({error:"A product in your cart is no longer available."},409);clean.push({product_id:product.id,name:product.name,quantity:qty,price:product.price_inr});}
         const summary=clean.map(x=>x.name+" × "+x.quantity).join(", ").slice(0,1000),qty=clean.reduce((n,x)=>n+x.quantity,0),quoted=clean.every(x=>x.price!==null)?clean.reduce((n,x)=>n+Number(x.price)*x.quantity,0):null;
-        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr) VALUES (?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,qty,quoted).run();
+        const addressText=[deliveryAddress.address_line,deliveryAddress.building,deliveryAddress.floor,deliveryAddress.unit,deliveryAddress.locality,deliveryAddress.landmark].filter(Boolean).join(", ");
+        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr,delivery_address_id,delivery_address_text,delivery_latitude,delivery_longitude) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,qty,quoted,deliveryAddress.id,addressText,deliveryAddress.latitude,deliveryAddress.longitude).run();
         const orderId=r.meta.last_row_id,statements=clean.map(x=>env.DB.prepare("INSERT INTO store_order_items (order_id,product_id,product_name,quantity,quoted_unit_price_inr) VALUES (?,?,?,?,?)").bind(orderId,x.product_id,x.name,x.quantity,x.price));
         if(statements.length)await env.DB.batch(statements);
         return respond({ok:true,order_id:orderId,message:"Your cart has been sent to the shop for confirmation."},201);
