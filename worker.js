@@ -2335,12 +2335,17 @@ export default {
         return respond({store,categories:categories.results||[],products:products.results||[],reviews:reviews.results||[]});
       }
       if (path === "/api/store/order-intents" && request.method === "POST") {
-        const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to request a product from this store."},401);
-        const body=await request.json(),storeId=Number(body.store_id),summary=String(body.product_summary||"").trim().slice(0,1000),quantity=Number(body.quantity||1),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60),total=body.product_total_inr==null?null:Number(body.product_total_inr);
-        if(!Number.isInteger(storeId)||storeId<1||!summary||!Number.isInteger(quantity)||quantity<1||quantity>100||!name||!phone||(total!==null&&(!Number.isFinite(total)||total<0)))return respond({error:"Enter product details, quantity and customer contact details."},400);
+        const account=await getAccount(request,env.DB);if(!account || !["customer","provider"].includes(account.role))return respond({error:"Sign in to place a store order."},401);
+        const body=await request.json(),storeId=Number(body.store_id),name=String(body.customer_name||account.display_name).trim().slice(0,100),phone=String(body.customer_phone||"").trim().slice(0,60);
+        const items=Array.isArray(body.items)?body.items:[];
+        if(!Number.isInteger(storeId)||storeId<1||!name||!phone||!items.length||items.length>100)return respond({error:"Choose products and enter customer contact details."},400);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE id=? AND status='active'").bind(storeId).first();if(!store)return respond({error:"Store is not available."},404);
-        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr) VALUES (?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,quantity,total).run();
-        return respond({ok:true,order_id:r.meta.last_row_id,message:"Product request recorded. Contact the shop to confirm availability and product details. Product payment is handled directly with the shop; Nearestor collects delivery fees only."},201);
+        const clean=[];for(const item of items){const productId=Number(item.product_id),qty=Number(item.quantity);if(!Number.isInteger(productId)||productId<1||!Number.isInteger(qty)||qty<1||qty>100)return respond({error:"Invalid product or quantity in cart."},400);const product=await env.DB.prepare("SELECT id,name,price_inr FROM store_products WHERE id=? AND store_id=? AND available=1").bind(productId,storeId).first();if(!product)return respond({error:"A product in your cart is no longer available."},409);clean.push({product_id:product.id,name:product.name,quantity:qty,price:product.price_inr});}
+        const summary=clean.map(x=>x.name+" × "+x.quantity).join(", ").slice(0,1000),qty=clean.reduce((n,x)=>n+x.quantity,0),quoted=clean.every(x=>x.price!==null)?clean.reduce((n,x)=>n+Number(x.price)*x.quantity,0):null;
+        const r=await env.DB.prepare("INSERT INTO store_order_intents (store_id,customer_account_id,customer_name,customer_phone,product_summary,quantity,quoted_product_total_inr) VALUES (?,?,?,?,?,?,?)").bind(storeId,account.id,name,phone,summary,qty,quoted).run();
+        const orderId=r.meta.last_row_id,statements=clean.map(x=>env.DB.prepare("INSERT INTO store_order_items (order_id,product_id,product_name,quantity,quoted_unit_price_inr) VALUES (?,?,?,?,?)").bind(orderId,x.product_id,x.name,x.quantity,x.price));
+        if(statements.length)await env.DB.batch(statements);
+        return respond({ok:true,order_id:orderId,message:"Your cart has been sent to the shop for confirmation."},201);
       }
 
       if (path === "/api/store/orders" && request.method === "GET") {
@@ -2354,10 +2359,14 @@ export default {
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
         const body=await request.json(),id=Number(body.id),status=String(body.status||"");
         if(!Number.isInteger(id)||!["confirmed","ready_for_pickup","cancelled"].includes(status))return respond({error:"Choose a valid order status."},400);
-        const unitPrice=body.unit_price_inr==null?null:Number(body.unit_price_inr);
+        let unitPrice=null,total=null,itemPrices=[];
         const currentOrder=status==="confirmed"?await env.DB.prepare("SELECT quantity FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first():null;
-        const total=status==="confirmed"&&currentOrder&&unitPrice!==null?Math.round(unitPrice*Number(currentOrder.quantity)*100)/100:null;
-        if(status==="confirmed"&&(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0||!Number.isFinite(total)))return respond({error:"Enter a valid per-item price. The product total is calculated using the requested quantity."},400);
+        if(status==="confirmed"){
+          const requested=Array.isArray(body.items)?body.items:[];
+          if(requested.length){const existing=await env.DB.prepare("SELECT id,quantity FROM store_order_items WHERE order_id=?").bind(id).all();if(!existing.results?.length||requested.length!==existing.results.length)return respond({error:"Order items changed. Refresh and try again."},409);let sum=0;for(const item of requested){const itemId=Number(item.id),price=Number(item.unit_price_inr),row=existing.results.find(x=>x.id===itemId);if(!row||!Number.isFinite(price)||price<0)return respond({error:"Enter a valid price for every item."},400);sum+=price*Number(row.quantity);itemPrices.push({id:itemId,price});}total=Math.round(sum*100)/100;
+          }else{unitPrice=body.unit_price_inr==null?null:Number(body.unit_price_inr);total=currentOrder&&unitPrice!==null?Math.round(unitPrice*Number(currentOrder.quantity)*100)/100:null;if(unitPrice===null||!Number.isFinite(unitPrice)||unitPrice<0)return respond({error:"Enter a valid per-item price."},400);}
+          if(!currentOrder||!Number.isFinite(total))return respond({error:"Order not found or invalid total."},400);
+        }
         if(status==="ready_for_pickup"){
           const current=await env.DB.prepare("SELECT product_payment_method,product_payment_status,agreed_product_total_inr FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
           if(!current||!Number.isFinite(Number(current.agreed_product_total_inr))||!((current.product_payment_method==="upi"&&current.product_payment_status==="payment_confirmed")||(current.product_payment_method==="cod"&&current.product_payment_status==="cod_selected")))return respond({error:"Before marking ready, confirm the product amount and verify UPI payment or confirm COD selection."},409);
@@ -2365,7 +2374,9 @@ export default {
         const r=status==="confirmed"
           ?await env.DB.prepare("UPDATE store_order_intents SET status=?,agreed_unit_price_inr=?,agreed_product_total_inr=?,product_payment_method='cod',product_payment_status='cod_selected',updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed')").bind(status,unitPrice,total,id,store.id).run()
           :await env.DB.prepare("UPDATE store_order_intents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND status IN ('awaiting_shop_confirmation','confirmed','ready_for_pickup')").bind(status,id,store.id).run();
-        if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);return respond({ok:true});
+        if(!r.meta.changes)return respond({error:"Order request not found or payment requirements are not satisfied."},404);
+        if(status==="confirmed"&&itemPrices.length)await env.DB.batch(itemPrices.map(x=>env.DB.prepare("UPDATE store_order_items SET agreed_unit_price_inr=?,line_total_inr=? WHERE id=? AND order_id=?").bind(x.price,Math.round(x.price*Number((itemPrices.find(y=>y.id===x.id),1))*100)/100,x.id,id)));
+        return respond({ok:true});
       }
       if (path === "/api/store/reviews" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
