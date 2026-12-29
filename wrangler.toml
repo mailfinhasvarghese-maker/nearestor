@@ -1,4 +1,7 @@
 name = "kerala-marketplace-api-v2"
+
+[triggers]
+crons = ["0 3 * * *"] # Daily at 08:30 Asia/Kolkata for stock-arrangement reminders
 main = "worker.js"
 compatibility_date = "2026-10-21"
 
