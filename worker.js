@@ -1315,6 +1315,35 @@ export default {
       }
       // Delivery foundation administration. All endpoints are scoped to delivery data.
       if(path==="/api/admin/delivery/panchayat-boundaries"&&request.method==="PATCH"){if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);const body=await request.json(),id=Number(body.panchayat_id),verified=body.verified===true?1:0;const r=await env.DB.prepare("UPDATE delivery_panchayat_boundaries SET verified=?,updated_at=CURRENT_TIMESTAMP WHERE panchayat_id=?").bind(verified,id).run();if(!r.meta.changes)return respond({error:"Boundary record not found."},404);return respond({ok:true,panchayat_id:id,verified:!!verified});}
+      if (path === "/api/delivery/panchayats" && request.method === "GET") {
+        const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code FROM delivery_panchayats WHERE active=1 ORDER BY state,district,panchayat_name").all();
+        return respond({panchayats:rows.results||[]});
+      }
+      if(path==="/api/admin/delivery/panchayat-boundaries"&&request.method==="POST"){
+        if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
+        const body=await request.json();
+        const features=Array.isArray(body.features)?body.features:(Array.isArray(body.geojson?.features)?body.geojson.features:[]);
+        if(!features.length||features.length>1500)return respond({error:"Provide between 1 and 1,500 GeoJSON features."},400);
+        const norm=v=>String(v||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+        const rows=await env.DB.prepare("SELECT id,district,panchayat_name FROM delivery_panchayats WHERE active=1").all();
+        const panchayats=rows.results||[];
+        const pick=(p,keys)=>{for(const k of keys){if(p[k]!==undefined&&p[k]!==null&&String(p[k]).trim())return String(p[k]).trim();}return "";};
+        let imported=0,unmatched=[],invalid=[];
+        for(let index=0;index<features.length;index++){
+          const feature=features[index]||{},props=feature.properties||{},geometry=feature.geometry;
+          if(!geometry||!["Polygon","MultiPolygon"].includes(geometry.type)||!Array.isArray(geometry.coordinates)){invalid.push(index);continue;}
+          const name=pick(props,["panchayat_name","panchayat","name","NAME","local_body","localbody","lsgi_name","LSG_NAME","LocalBody","LOCAL_BODY"]);
+          const district=pick(props,["district","DISTRICT","district_name","District_Name","dtname","DTNAME"]);
+          if(!name){unmatched.push({feature:index,reason:"Panchayat name missing"});continue;}
+          const matches=panchayats.filter(x=>norm(x.panchayat_name)===norm(name)&&(!district||norm(x.district)===norm(district)));
+          if(matches.length!==1){unmatched.push({feature:index,name,district,reason:matches.length?"Ambiguous Panchayat match":"No active Panchayat match"});continue;}
+          const geometryJson=JSON.stringify(geometry);
+          if(geometryJson.length>2000000){invalid.push(index);continue;}
+          await env.DB.prepare("INSERT INTO delivery_panchayat_boundaries (panchayat_id,geometry_json,source,source_version,verified,updated_at) VALUES (?,?,?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(panchayat_id) DO UPDATE SET geometry_json=excluded.geometry_json,source=excluded.source,source_version=excluded.source_version,verified=0,updated_at=CURRENT_TIMESTAMP").bind(matches[0].id,geometryJson,String(body.source||"admin_geojson").slice(0,160),String(body.source_version||"").slice(0,120)).run();
+          imported++;
+        }
+        return respond({ok:true,features_received:features.length,imported,unmatched,invalid_features:invalid,requires_verification:true,message:"Imported boundaries remain unverified until an administrator reviews and verifies each Panchayat."},200);
+      }
       if (path === "/api/admin/delivery/panchayats" && request.method === "GET") {
         if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
         const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code,active,created_at,updated_at FROM delivery_panchayats ORDER BY state,district,panchayat_name").all();
