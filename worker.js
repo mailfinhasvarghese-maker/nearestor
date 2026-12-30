@@ -215,9 +215,15 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
     if(!destination)return {created:false,reason:"customer_panchayat_unresolved"};
     const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.results[0].id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
+    // Only delivery partners actively assigned to the store's pickup Panchayat may receive this order.
+    // The quote engine additionally requires the same partner to cover the customer's destination Panchayat.
+    const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.results[0].id)).all();
+    const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
+    if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
     const quote=await calculateDeliveryQuotes(env,body);
-    if(!quote.offers?.length)return {created:false,reason:"no_eligible_partner"};
-    for(const offer of quote.offers){
+    const eligibleOffers=(quote.offers||[]).filter(offer=>assignedPartnerIds.has(Number(offer.partner_id)));
+    if(!eligibleOffers.length)return {created:false,reason:"assigned_partner_does_not_cover_destination"};
+    for(const offer of eligibleOffers){
       const payout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(offer.partner_id).first();
       if(!payout||Number(payout.payout_inr)>Number(offer.price_inr))continue;
       const result=await env.DB.prepare("INSERT INTO delivery_requests (customer_account_id,partner_id,pickup_address,pickup_lat,pickup_lng,pickup_panchayat_id,dropoff_address,dropoff_lat,dropoff_lng,dropoff_panchayat_id,sender_name,sender_phone,recipient_name,recipient_phone,parcel_category,weight_kg,fragile,road_distance_km,estimated_minutes,quoted_fee_inr) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM store_order_intents WHERE id=? AND status='ready_for_pickup' AND delivery_request_id IS NULL)").bind(order.customer_account_id,offer.partner_id,[order.store_name,order.store_address,order.store_town,order.store_district].filter(Boolean).join(", "),Number(order.store_latitude),Number(order.store_longitude),pickup.results[0].id,order.delivery_address_text,Number(order.delivery_latitude),Number(order.delivery_longitude),destination.id,order.store_name,order.store_phone||"",order.customer_name,order.customer_phone,"Other",1,0,quote.route.distance_km,Math.round(quote.route.duration_minutes),offer.price_inr,orderId).run();
@@ -227,7 +233,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
       await env.DB.prepare("UPDATE store_order_intents SET delivery_request_id=?,delivery_charge_payer='customer',delivery_fee_inr=?,status='delivery_booked',updated_at=CURRENT_TIMESTAMP WHERE id=? AND delivery_request_id IS NULL AND status='ready_for_pickup'").bind(requestId,offer.price_inr,orderId).run();
       const setting=await env.DB.prepare("SELECT enabled FROM delivery_partner_dispatch_settings WHERE partner_id=?").bind(offer.partner_id).first();
       let dispatch=null,status="requested";
-      if(!setting||Number(setting.enabled)===1){
+      if(setting&&Number(setting.enabled)===1){
         const accepted=await env.DB.prepare("UPDATE delivery_requests SET status='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND partner_id=? AND status='requested'").bind(requestId,offer.partner_id).run();
         if(accepted.meta?.changes){status="accepted";await env.DB.prepare("INSERT INTO delivery_request_events (request_id,partner_id,actor_account_id,event_type,note) VALUES (?,?,?,'accepted',?)").bind(requestId,offer.partner_id,actorId,"Automatically accepted for a ready store order.").run();dispatch=await autoAssignDelivery(env,offer.partner_id,requestId,actorId);}
       }
