@@ -1316,7 +1316,7 @@ export default {
       // Delivery foundation administration. All endpoints are scoped to delivery data.
       if(path==="/api/admin/delivery/panchayat-boundaries"&&request.method==="PATCH"){if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);const body=await request.json(),id=Number(body.panchayat_id),verified=body.verified===true?1:0;const r=await env.DB.prepare("UPDATE delivery_panchayat_boundaries SET verified=?,updated_at=CURRENT_TIMESTAMP WHERE panchayat_id=?").bind(verified,id).run();if(!r.meta.changes)return respond({error:"Boundary record not found."},404);return respond({ok:true,panchayat_id:id,verified:!!verified});}
       if (path === "/api/delivery/panchayats" && request.method === "GET") {
-        const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code FROM delivery_panchayats WHERE active=1 ORDER BY state,district,panchayat_name").all();
+        const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code,local_body_type FROM delivery_panchayats WHERE active=1 ORDER BY state,district,local_body_type,panchayat_name").all();
         return respond({panchayats:rows.results||[]});
       }
       if(path==="/api/admin/delivery/panchayat-boundaries"&&request.method==="POST"){
