@@ -209,7 +209,24 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     if(order.delivery_request_id)return {created:true,request_id:order.delivery_request_id,already_created:true};
     if(order.product_payment_method!=="cod"||order.product_payment_status!=="cod_selected"||order.cod_collection_mode!=="delivery_person")return {created:false,reason:"cod_collection_not_configured"};
     if(!Number.isFinite(Number(order.agreed_product_total_inr))||Number(order.agreed_product_total_inr)<0)return {created:false,reason:"product_total_missing"};
-    if(order.store_latitude==null||order.store_longitude==null||order.delivery_latitude==null||order.delivery_longitude==null||![order.store_latitude,order.store_longitude,order.delivery_latitude,order.delivery_longitude].every(v=>Number.isFinite(Number(v))))return {created:false,reason:"location_coordinates_missing"};
+    // Older store orders may have a complete textual destination but no saved GPS coordinates.
+    // Resolve it server-side and persist the coordinates for reliable delivery routing.
+    if(order.delivery_latitude==null||order.delivery_longitude==null||!Number.isFinite(Number(order.delivery_latitude))||!Number.isFinite(Number(order.delivery_longitude))){
+      const address=String(order.delivery_address_text||"").trim();
+      if(address.length<8)return {created:false,reason:"customer_delivery_address_incomplete"};
+      try{
+        const geo=await geoapifyRequest(env,"/v1/geocode/search",{text:address+", Kerala, India",limit:"1",filter:"countrycode:in",format:"json"});
+        const place=(geo.results||[])[0];
+        if(!place||!Number.isFinite(Number(place.lat))||!Number.isFinite(Number(place.lon)))return {created:false,reason:"customer_delivery_address_not_found"};
+        const lat=Number(place.lat),lng=Number(place.lon);
+        await env.DB.prepare("UPDATE store_order_intents SET delivery_latitude=?,delivery_longitude=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND delivery_latitude IS NULL AND delivery_longitude IS NULL").bind(lat,lng,orderId).run();
+        order.delivery_latitude=lat;order.delivery_longitude=lng;
+      }catch(error){
+        console.error("Store order destination geocoding failed",{order_id:orderId,message:String(error?.message||error).slice(0,180)});
+        return {created:false,reason:"customer_delivery_geocoding_failed"};
+      }
+    }
+    if(order.store_latitude==null||order.store_longitude==null||![order.store_latitude,order.store_longitude,order.delivery_latitude,order.delivery_longitude].every(v=>Number.isFinite(Number(v))))return {created:false,reason:"shop_location_coordinates_missing"};
     const pickup=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE active=1 AND LOWER(panchayat_name)=LOWER(?) AND LOWER(district)=LOWER(?)").bind(String(order.store_town||""),String(order.store_district||"")).all();
     if((pickup.results||[]).length!==1)return {created:false,reason:"shop_panchayat_unresolved"};
     const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
