@@ -27,7 +27,7 @@
  document.currentScript.insertAdjacentHTML('beforebegin',HEADER);
  const header=document.querySelector('header.nav');
  /* Bottom PWA install prompt. No persistent install buttons or browser-menu fallback. */
- let nearestorInstallPrompt=null,installPromptTimer=null;
+ let nearestorInstallPrompt=null,installPromptTimer=null;const installPromptStarted=Date.now();
  if(!document.querySelector('link[rel="manifest"]')){const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='/nearestor.webmanifest';document.head.appendChild(manifest);}
  function isNearestorInstalled(){return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;}
  function closeInstallPrompt(){
@@ -57,7 +57,7 @@
  }
  window.addEventListener('beforeinstallprompt',event=>{
   event.preventDefault();nearestorInstallPrompt=event;
-  if(installPromptTimer===null)installPromptTimer=setTimeout(showInstallPrompt,4000);
+  if(installPromptTimer!==null)clearTimeout(installPromptTimer);installPromptTimer=setTimeout(showInstallPrompt,Math.max(0,4000-(Date.now()-installPromptStarted)));
  });
  window.addEventListener('appinstalled',()=>{nearestorInstallPrompt=null;const panel=document.getElementById('nzPwaPrompt');if(panel)panel.remove();});
  if(!isNearestorInstalled()){
