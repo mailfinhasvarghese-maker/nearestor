@@ -230,7 +230,7 @@ async function resolveStoreOrderPanchayat(env,latitude,longitude,addressHint){
 }
 async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
   try{
-    const order=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.customer_name,o.customer_phone,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.delivery_address_text,o.delivery_latitude,o.delivery_longitude,o.delivery_request_id,s.store_name,s.phone AS store_phone,s.address AS store_address,s.town AS store_town,s.district AS store_district,s.latitude AS store_latitude,s.longitude AS store_longitude,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND s.status='active'").bind(orderId).first();
+    const order=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.customer_name,o.customer_phone,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.delivery_address_text,o.delivery_latitude,o.delivery_longitude,o.delivery_request_id,s.store_name,s.phone AS store_phone,s.address AS store_address,s.town AS store_town,s.district AS store_district,s.panchayat_id AS store_panchayat_id,s.latitude AS store_latitude,s.longitude AS store_longitude,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND s.status='active'").bind(orderId).first();
     if(!order||order.status!=="ready_for_pickup")return {created:false,reason:"order_not_ready"};
     if(order.delivery_request_id)return {created:true,request_id:order.delivery_request_id,already_created:true};
     if(order.product_payment_method!=="cod"||order.product_payment_status!=="cod_selected"||!["delivery_person","shop_direct"].includes(order.cod_collection_mode))return {created:false,reason:"cod_collection_not_configured"};
@@ -253,14 +253,15 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
       }
     }
     if(order.store_latitude==null||order.store_longitude==null||![order.store_latitude,order.store_longitude,order.delivery_latitude,order.delivery_longitude].every(v=>Number.isFinite(Number(v))))return {created:false,reason:"shop_location_coordinates_missing"};
-    const pickup=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE active=1 AND LOWER(panchayat_name)=LOWER(?) AND LOWER(district)=LOWER(?)").bind(String(order.store_town||""),String(order.store_district||"")).all();
-    if((pickup.results||[]).length!==1)return {created:false,reason:"shop_panchayat_unresolved"};
-    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude),order.delivery_address_text);
-    if(!destination)return {created:false,reason:"customer_panchayat_unresolved"};
-    const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.results[0].id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
+    const pickup=order.store_panchayat_id?await env.DB.prepare("SELECT id,panchayat_name FROM delivery_panchayats WHERE id=? AND active=1").bind(order.store_panchayat_id).first():null;
+    if(!pickup)return {created:false,reason:"store_panchayat_not_selected"};
+    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
+    if(!destination)return {created:false,reason:"customer_panchayat_unresolved_or_verified_boundary_missing"};
+    await env.DB.prepare("UPDATE store_order_intents SET delivery_panchayat_id=? WHERE id=?").bind(destination.id,orderId).run();
+    const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
     // Only delivery partners actively assigned to the store's pickup Panchayat may receive this order.
     // The quote engine additionally requires the same partner to cover the customer's destination Panchayat.
-    const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.results[0].id)).all();
+    const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.id)).all();
     const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
     const quote=await calculateDeliveryQuotes(env,body);
@@ -1313,6 +1314,7 @@ export default {
         return respond({ok:true,message:"Staff account created."},201);
       }
       // Delivery foundation administration. All endpoints are scoped to delivery data.
+      if(path==="/api/admin/delivery/panchayat-boundaries"&&request.method==="PATCH"){if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);const body=await request.json(),id=Number(body.panchayat_id),verified=body.verified===true?1:0;const r=await env.DB.prepare("UPDATE delivery_panchayat_boundaries SET verified=?,updated_at=CURRENT_TIMESTAMP WHERE panchayat_id=?").bind(verified,id).run();if(!r.meta.changes)return respond({error:"Boundary record not found."},404);return respond({ok:true,panchayat_id:id,verified:!!verified});}
       if (path === "/api/admin/delivery/panchayats" && request.method === "GET") {
         if(!canManageDelivery)return respond({error:"You do not have permission to manage delivery areas."},403);
         const rows=await env.DB.prepare("SELECT id,state,district,block_name,panchayat_name,code,active,created_at,updated_at FROM delivery_panchayats ORDER BY state,district,panchayat_name").all();
@@ -2367,7 +2369,7 @@ export default {
       }
       if (path === "/api/store/me" && request.method === "GET") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
-        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
+        const store=await env.DB.prepare("SELECT id,store_name,contact_name,phone,address,district,town,panchayat_id,latitude,longitude,working_hours_json,status,plan_tier,upi_id,upi_qr_image_key,upi_enabled,upi_verified,cod_enabled,cod_collection_mode FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"No store is linked to this account."},404);
         return respond({store});
       }
@@ -2375,9 +2377,9 @@ export default {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const body=await request.json(),store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=?").bind(account.id).first();
         if(!store)return respond({error:"Store profile not found."},404);
-        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";
+        const storeName=String(body.store_name||"").trim().slice(0,160),phone=String(body.phone||"").trim().slice(0,60),address=String(body.address||"").trim().slice(0,300),district=String(body.district||"").trim().slice(0,100),town=String(body.town||"").trim().slice(0,120),lat=body.latitude==null?null:Number(body.latitude),lng=body.longitude==null?null:Number(body.longitude),hours=body.working_hours&&typeof body.working_hours==="object"?JSON.stringify(body.working_hours).slice(0,3000):"{}";const panchayatId=Number.parseInt(body.panchayat_id,10),panchayat=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(panchayatId).first();if(!panchayat)return respond({error:"Select an active store Panchayat."},400);
         if(!storeName||!phone||!address||!district||!town||!Number.isFinite(lat)||!Number.isFinite(lng)||lat===0&&lng===0)return respond({error:"Store name, phone, complete pickup address, district, town/locality and shop map location are required."},400);
-        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
+        await env.DB.prepare("UPDATE store_profiles SET store_name=?,phone=?,address=?,district=?,town=?,panchayat_id=?,latitude=?,longitude=?,working_hours_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(storeName,phone,address,district,town,panchayatId,Number.isFinite(lat)?lat:null,Number.isFinite(lng)?lng:null,hours,store.id).run();
         return respond({ok:true});
       }
       if (path === "/api/store/categories" && request.method === "GET") {
