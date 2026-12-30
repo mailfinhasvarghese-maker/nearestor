@@ -26,23 +26,44 @@
 
  document.currentScript.insertAdjacentHTML('beforebegin',HEADER);
  const header=document.querySelector('header.nav');
- /* Shared PWA installation controls for marketplace and workspaces. */
- let nearestorInstallPrompt=null;
+ /* Bottom PWA install prompt. No persistent install buttons or browser-menu fallback. */
+ let nearestorInstallPrompt=null,installPromptTimer=null;const installPromptStarted=Date.now();
  if(!document.querySelector('link[rel="manifest"]')){const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='/nearestor.webmanifest';document.head.appendChild(manifest);}
  function isNearestorInstalled(){return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;}
- function syncInstallControls(){const hidden=isNearestorInstalled();['nzInstallApp',''].forEach(id=>{const node=id?document.getElementById(id):null;if(node)node.hidden=hidden;});document.querySelectorAll('[data-nz-install-app]').forEach(node=>node.hidden=hidden);}
- window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();nearestorInstallPrompt=event;});
- window.addEventListener('appinstalled',()=>{nearestorInstallPrompt=null;syncInstallControls();});
- function installNearestor(){
-  if(isNearestorInstalled()){syncInstallControls();return;}
-  if(nearestorInstallPrompt){const prompt=nearestorInstallPrompt;nearestorInstallPrompt=null;prompt.prompt();prompt.userChoice.finally(syncInstallControls);return;}
-  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
-  alert(ios?'To install Nearestor, tap Share in Safari, then choose “Add to Home Screen”.':'To install Nearestor, open your browser menu and choose “Install app” or “Add to Home screen”.');
+ function closeInstallPrompt(){
+  const panel=document.getElementById('nzPwaPrompt');
+  if(panel)panel.remove();
+  try{sessionStorage.setItem('nearestor-pwa-prompt-dismissed','1');}catch(e){}
  }
- document.addEventListener('click',event=>{if(event.target.closest('#nzInstallApp,[data-nz-install-app]')){event.preventDefault();installNearestor();}});
- syncInstallControls();
+ function showInstallPrompt(){
+  if(isNearestorInstalled()||document.getElementById('nzPwaPrompt'))return;
+  try{if(sessionStorage.getItem('nearestor-pwa-prompt-dismissed'))return;}catch(e){}
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  if(!nearestorInstallPrompt&&!ios)return;
+  const panel=document.createElement('aside');
+  panel.id='nzPwaPrompt';panel.className='nz-pwa-prompt';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Install Nearestor');
+  panel.innerHTML='<button class="nz-pwa-close" type="button" aria-label="Close install prompt">&times;</button><div class="nz-pwa-copy"><span class="nz-pwa-mark">N</span><div><strong>Get the Nearestor app</strong><small>Install for quick access from your home screen.</small></div></div><button class="nz-pwa-action" type="button">'+(ios?'How to install':'Install')+'</button>';
+  document.body.appendChild(panel);
+  panel.querySelector('.nz-pwa-close').addEventListener('click',closeInstallPrompt);
+  panel.querySelector('.nz-pwa-action').addEventListener('click',async()=>{
+   if(ios){alert('To add Nearestor to your home screen, tap the Share icon in Safari, then select “Add to Home Screen”.');return;}
+   if(!nearestorInstallPrompt)return;
+   const prompt=nearestorInstallPrompt;nearestorInstallPrompt=null;
+   await prompt.prompt();
+   const choice=await prompt.userChoice;
+   if(choice&&choice.outcome==='accepted')closeInstallPrompt();
+   else if(panel.isConnected)panel.querySelector('.nz-pwa-action').textContent='Install';
+  });
+ }
+ window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();nearestorInstallPrompt=event;
+  if(installPromptTimer!==null)clearTimeout(installPromptTimer);installPromptTimer=setTimeout(showInstallPrompt,Math.max(0,4000-(Date.now()-installPromptStarted)));
+ });
+ window.addEventListener('appinstalled',()=>{nearestorInstallPrompt=null;const panel=document.getElementById('nzPwaPrompt');if(panel)panel.remove();});
+ if(!isNearestorInstalled()){
+  installPromptTimer=setTimeout(showInstallPrompt,4000);
+ }
  if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/delivery-sw.js').catch(error=>console.warn('Nearestor offline support unavailable:',error)));}
-
  const legacy=!workspace&&['/','/index.html','/category.html'].includes(location.pathname);
 
  function paint(){
