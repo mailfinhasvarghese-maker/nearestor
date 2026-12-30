@@ -189,18 +189,44 @@ async function calculateDeliveryQuotes(env, body) {
   return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
 
-async function resolveStoreOrderPanchayat(env,latitude,longitude,districtHint){
+async function resolveStoreOrderPanchayat(env,latitude,longitude,addressHint){
   if(!Number.isFinite(Number(latitude))||!Number.isFinite(Number(longitude)))return null;
+  const rows=await env.DB.prepare("SELECT id,panchayat_name,district FROM delivery_panchayats WHERE active=1").all();
+  const activeRows=rows.results||[];
+  const normalize=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  // Prefer an explicit Panchayat name supplied in the saved delivery address.
+  // This avoids depending solely on the reverse geocoder's choice of locality label.
+  const address=normalize(addressHint);
+  if(address){
+    const addressMatches=activeRows.filter(row=>{
+      const name=normalize(row.panchayat_name);
+      return name&&(" "+address+" ").includes(" "+name+" ");
+    });
+    if(addressMatches.length===1)return addressMatches[0];
+  }
   const data=await geoapifyRequest(env,"/v1/geocode/reverse",{lat:String(latitude),lon:String(longitude),format:"json",limit:"1"});
   const p=data.results?.[0]||data.features?.[0]?.properties;
   if(!p)return null;
-  const normalize=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  const names=[p.suburb,p.village,p.town,p.city,p.county,p.name].filter(Boolean).map(normalize);
-  const districtNames=[p.state_district,p.county,p.district,p.city].filter(Boolean).map(normalize);
-  if(districtHint)districtNames.push(normalize(districtHint));
-  const rows=await env.DB.prepare("SELECT id,panchayat_name,district FROM delivery_panchayats WHERE active=1").all();
-  const matches=(rows.results||[]).filter(row=>{const name=normalize(row.panchayat_name),district=normalize(row.district);return name&&names.includes(name)&&(!districtNames.length||districtNames.includes(district));});
-  return matches.length===1?matches[0]:null;
+  // Geoapify may label the same Kerala locality as a village, suburb,
+  // municipality or neighbourhood depending on the coordinate.
+  const names=[p.suburb,p.village,p.town,p.city,p.municipality,p.locality,p.hamlet,p.neighbourhood,p.quarter,p.name]
+    .filter(Boolean).map(normalize);
+  const districtCandidates=[p.state_district,p.district,p.city,p.county].filter(Boolean).map(normalize);
+  const matchesByName=activeRows.filter(row=>names.includes(normalize(row.panchayat_name)));
+  if(!matchesByName.length)return null;
+  // Apply district filtering only when the geocoder supplies a value that
+  // actually matches a district in our Panchayat directory. "county" can
+  // represent a taluk in some Indian geocoder responses, so it is not blindly
+  // treated as the district.
+  const knownDistricts=new Set(activeRows.map(row=>normalize(row.district)).filter(Boolean));
+  const matchingDistricts=districtCandidates.filter(name=>knownDistricts.has(name));
+  const matches=matchingDistricts.length
+    ? matchesByName.filter(row=>matchingDistricts.includes(normalize(row.district)))
+    : matchesByName;
+  if(matches.length===1)return matches[0];
+  // If a district label is present but inconsistent, accept a unique Panchayat
+  // name match rather than failing an otherwise unambiguous destination.
+  return matchesByName.length===1?matchesByName[0]:null;
 }
 async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
   try{
@@ -229,7 +255,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     if(order.store_latitude==null||order.store_longitude==null||![order.store_latitude,order.store_longitude,order.delivery_latitude,order.delivery_longitude].every(v=>Number.isFinite(Number(v))))return {created:false,reason:"shop_location_coordinates_missing"};
     const pickup=await env.DB.prepare("SELECT id FROM delivery_panchayats WHERE active=1 AND LOWER(panchayat_name)=LOWER(?) AND LOWER(district)=LOWER(?)").bind(String(order.store_town||""),String(order.store_district||"")).all();
     if((pickup.results||[]).length!==1)return {created:false,reason:"shop_panchayat_unresolved"};
-    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude));
+    const destination=await resolveStoreOrderPanchayat(env,Number(order.delivery_latitude),Number(order.delivery_longitude),order.delivery_address_text);
     if(!destination)return {created:false,reason:"customer_panchayat_unresolved"};
     const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.results[0].id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
     // Only delivery partners actively assigned to the store's pickup Panchayat may receive this order.
