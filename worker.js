@@ -233,7 +233,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     const order=await env.DB.prepare("SELECT o.id,o.store_id,o.customer_account_id,o.customer_name,o.customer_phone,o.status,o.agreed_product_total_inr,o.product_payment_method,o.product_payment_status,o.delivery_address_text,o.delivery_latitude,o.delivery_longitude,o.delivery_request_id,s.store_name,s.phone AS store_phone,s.address AS store_address,s.town AS store_town,s.district AS store_district,s.latitude AS store_latitude,s.longitude AS store_longitude,s.cod_collection_mode FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.id=? AND s.status='active'").bind(orderId).first();
     if(!order||order.status!=="ready_for_pickup")return {created:false,reason:"order_not_ready"};
     if(order.delivery_request_id)return {created:true,request_id:order.delivery_request_id,already_created:true};
-    if(order.product_payment_method!=="cod"||order.product_payment_status!=="cod_selected"||order.cod_collection_mode!=="delivery_person")return {created:false,reason:"cod_collection_not_configured"};
+    if(order.product_payment_method!=="cod"||order.product_payment_status!=="cod_selected"||!["delivery_person","shop_direct"].includes(order.cod_collection_mode))return {created:false,reason:"cod_collection_not_configured"};
     if(!Number.isFinite(Number(order.agreed_product_total_inr))||Number(order.agreed_product_total_inr)<0)return {created:false,reason:"product_total_missing"};
     // Older store orders may have a complete textual destination but no saved GPS coordinates.
     // Resolve it server-side and persist the coordinates for reliable delivery routing.
