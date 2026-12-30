@@ -33,10 +33,11 @@
  const isMobile=/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)||matchMedia('(max-width: 900px)').matches;
  if(!document.querySelector('link[rel="manifest"]')){const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='/nearestor.webmanifest';document.head.appendChild(manifest);}
  function isNearestorInstalled(){return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;}
- function closeInstallPrompt(){const panel=document.getElementById('nzPwaPrompt');if(panel)panel.remove();try{sessionStorage.setItem('nearestor-pwa-prompt-dismissed','1');}catch(e){}}
+ function closeInstallPrompt(){const panel=document.getElementById('nzPwaPrompt');if(panel)panel.remove();set('localStorage','nearestor-app-prompt-closed',String(Date.now()));}
  function showInstallPrompt(){
   if(!isMobile||isNearestorInstalled()||document.getElementById('nzPwaPrompt'))return;
-  try{if(sessionStorage.getItem('nearestor-pwa-prompt-dismissed'))return;}catch(e){}
+  /* Closing hides it for an hour, not for as long as the browser tab stays open. */
+  if(Date.now()-Number(get('localStorage','nearestor-app-prompt-closed')||0)<3600000)return;
   const panel=document.createElement('aside');panel.id='nzPwaPrompt';panel.className='nz-pwa-prompt';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Install Nearestor');
   panel.innerHTML='<button class="nz-pwa-close" type="button" aria-label="Close install prompt">&times;</button><div class="nz-pwa-copy"><span class="nz-pwa-mark">N</span><div><strong>Get the Nearestor app</strong><small>Install for quicker access from your home screen.</small></div></div><button class="nz-pwa-action" type="button">Install</button>';
   document.body.appendChild(panel);
@@ -44,7 +45,10 @@
   panel.querySelector('.nz-pwa-action').addEventListener('click',async()=>{
    if(nearestorInstallPrompt){const prompt=nearestorInstallPrompt;nearestorInstallPrompt=null;await prompt.prompt();const choice=await prompt.userChoice;if(choice&&choice.outcome==='accepted')closeInstallPrompt();return;}
    if(isIOS){alert('To add Nearestor to your home screen, tap Share in Safari and choose “Add to Home Screen”.');return;}
-   alert('Nearestor installation is not available in this browser yet. Please try again later.');
+   /* Some Android browsers never offer the one-tap install, so show the manual steps. */
+   alert(/; wv\)|FBAN|FBAV|Instagram|WhatsApp|Line\//i.test(navigator.userAgent)
+    ?'Open nearestor.com in Chrome, then tap the menu (⋮) and choose “Add to Home screen”.'
+    :'Open your browser menu (⋮ or ☰) and choose “Install app” or “Add to Home screen”.');
   });
  }
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();nearestorInstallPrompt=event;});
