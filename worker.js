@@ -265,7 +265,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
     const quote=await calculateDeliveryQuotes(env,body);
     const eligibleOffers=(quote.offers||[]).filter(offer=>assignedPartnerIds.has(Number(offer.partner_id)));
-    if(!eligibleOffers.length)return {created:false,reason:"assigned_partner_does_not_cover_destination"};
+    if(!eligibleOffers.length){const pickupName=await env.DB.prepare("SELECT panchayat_name FROM delivery_panchayats WHERE id=?").bind(Number(pickup.results[0].id)).first();const destinationName=await env.DB.prepare("SELECT panchayat_name FROM delivery_panchayats WHERE id=?").bind(Number(destination.id)).first();return {created:false,reason:"assigned_partner_does_not_cover_destination: shop "+String(pickupName?.panchayat_name||"unknown")+" (ID "+Number(pickup.results[0].id)+"), customer "+String(destinationName?.panchayat_name||"unknown")+" (ID "+Number(destination.id)+")"};}
     for(const offer of eligibleOffers){
       const payout=await env.DB.prepare("SELECT payout_inr FROM delivery_partner_store_payout_rates WHERE partner_id=? AND active=1").bind(offer.partner_id).first();
       if(!payout||Number(payout.payout_inr)>Number(offer.price_inr))continue;
