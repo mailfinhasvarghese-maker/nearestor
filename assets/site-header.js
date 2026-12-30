@@ -61,6 +61,7 @@
 
  function finish(){
   document.body.insertAdjacentHTML('beforeend',workspace?FOOTER:FOOTER+BOTTOM);
+  syncInstallControls();
   document.body.classList.add(workspace?'nzw':'nz-shell');
   if(workspace)tidyWorkspace();
   document.querySelectorAll('.nz-year').forEach(n=>n.textContent=new Date().getFullYear());
