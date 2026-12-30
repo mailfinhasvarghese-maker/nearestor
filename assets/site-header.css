@@ -232,3 +232,17 @@ body.nzw.nzw-plain>.wrap{box-sizing:border-box}
 html body.nzw>header.nzw-tools>div{box-sizing:border-box;width:min(1120px,calc(100% - 28px))!important;margin:0 auto!important;padding-left:0!important;padding-right:0!important}
 html body.nzw>header.nzw-tools.nzw-gone{display:none!important}
 body.nzw.nzw-plain>main.wrap{min-height:0}
+
+/* Nearestor PWA install controls */
+.nav .nz-install-app,.nz-bottom .nz-install-bottom{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:6px 10px;border:1px solid #20b486;border-radius:11px;background:#20b486;color:#102b4d;font:700 12px "Plus Jakarta Sans",sans-serif;white-space:nowrap;cursor:pointer}
+.nav .nz-install-app svg,.nz-bottom .nz-install-bottom svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.nav .nz-install-app[hidden],.nz-bottom .nz-install-bottom[hidden]{display:none!important}
+.nz-bottom .nz-install-bottom{display:none}
+@media(max-width:900px){
+ .nz-bottom{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .nz-bottom .nz-install-bottom{display:flex;flex-direction:column;gap:3px;min-width:0;min-height:52px;padding:3px 2px;border:0;border-radius:12px;background:transparent;color:#64748b;font-size:10px}
+ .nz-bottom .nz-install-bottom svg{width:21px;height:21px}
+ .nz-bottom .nz-install-bottom[hidden]{display:none!important}
+ .nav .nz-install-app{min-height:34px;padding:5px 7px;font-size:10px}
+ .nav .nz-install-app svg{width:16px;height:16px}
+}
