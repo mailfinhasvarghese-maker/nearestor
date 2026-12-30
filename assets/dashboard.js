@@ -59,6 +59,8 @@
   ['profile','catalogue','orders'].forEach(id=>cards($(id)));
   watch($('ordersList'),el=>{readable(el);all('article>.row:first-child>span',el).forEach(s=>{s.classList.add('nzd-pill');s.dataset.state=s.textContent.trim().replace(/ /g,'_');});});
   watch($('storeSettlementList'),readable);
+  /* Orders is the opening tab, so load its list straight away. */
+  q('.tabs [data-tab="orders"]').click();
  }
 
  if(page==='partner'){
