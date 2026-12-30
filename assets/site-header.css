@@ -258,3 +258,16 @@ body.nzw.nzw-plain>main.wrap{min-height:0}
 @keyframes nzPromptIn{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
 @media(max-width:520px){.nz-pwa-prompt{bottom:calc(78px + env(safe-area-inset-bottom));width:calc(100% - 24px);padding:13px 42px 13px 12px;border-radius:16px}.nz-pwa-mark{width:38px;height:38px}.nz-pwa-copy strong{font-size:13px}.nz-pwa-copy small{font-size:10px}.nz-pwa-action{min-height:38px;padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.nz-pwa-prompt{animation:none}}
+
+/* Mobile header: give the search field equal row space and keep Search Locally compact. */
+@media(max-width:900px){
+ .nav>.nav-inner{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-areas:"brand links" "search local"!important}
+ .nav .nav-inner>#searchLocallyBtn{width:100%!important;min-width:0!important;flex:1 1 0!important;height:39px!important;min-height:39px!important;padding:0 10px!important;font-size:12px!important}
+ .nav .nav-inner>#searchLocallyBtn span{display:inline!important;font-size:12px!important}
+ .nav .header-search-wrap{width:100%!important;min-width:0!important}
+}
+@media(max-width:390px){
+ .nav>.nav-inner{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:7px 8px!important}
+ .nav .brand-wordmark{font-size:15px!important}
+ .nav .nav-inner>.links{gap:5px!important}
+}
