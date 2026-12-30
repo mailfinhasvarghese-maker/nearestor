@@ -1324,7 +1324,7 @@ export default {
         const body=await request.json();
         const features=Array.isArray(body.features)?body.features:(Array.isArray(body.geojson?.features)?body.geojson.features:[]);
         if(!features.length||features.length>1500)return respond({error:"Provide between 1 and 1,500 GeoJSON features."},400);
-        const norm=v=>String(v||"").normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+        const norm=v=>String(v||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
         const rows=await env.DB.prepare("SELECT id,district,panchayat_name FROM delivery_panchayats WHERE active=1").all();
         const panchayats=rows.results||[];
         const pick=(p,keys)=>{for(const k of keys){if(p[k]!==undefined&&p[k]!==null&&String(p[k]).trim())return String(p[k]).trim();}return "";};
