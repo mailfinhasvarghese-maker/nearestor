@@ -2416,6 +2416,18 @@ export default {
         const ids=(rows.results||[]).map(x=>x.id),items=ids.length?await env.DB.prepare("SELECT id,order_id,product_id,product_name,quantity,quoted_unit_price_inr,agreed_unit_price_inr,line_total_inr FROM store_order_items WHERE order_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY id").bind(...ids).all():{results:[]};
         return respond({orders:(rows.results||[]).map(o=>({...o,items:(items.results||[]).filter(i=>i.order_id===o.id)}))});
       }
+      if (path === "/api/store/arrange-delivery" && request.method === "POST") {
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
+        const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Approved store account required."},403);
+        const body=await request.json(),id=Number(body.order_id);if(!Number.isInteger(id)||id<1)return respond({error:"Invalid store order."},400);
+        const owned=await env.DB.prepare("SELECT id,status,delivery_request_id FROM store_order_intents WHERE id=? AND store_id=?").bind(id,store.id).first();
+        if(!owned)return respond({error:"Store order not found."},404);
+        if(owned.delivery_request_id)return respond({ok:true,already_created:true,request_id:owned.delivery_request_id});
+        if(owned.status!=="ready_for_pickup")return respond({error:"Mark the order ready for pickup before arranging delivery."},409);
+        const result=await createAutomaticStoreOrderDelivery(env,id,account.id);
+        if(!result.created)return respond({error:"Delivery could not be booked automatically.",reason:result.reason},409);
+        return respond({ok:true,...result});
+      }
       if (path === "/api/store/order-status" && request.method === "POST") {
         const account=await getAccount(request,env.DB);if(!account)return respond({error:"Sign in first."},401);
         const store=await env.DB.prepare("SELECT id FROM store_profiles WHERE account_id=? AND status='active'").bind(account.id).first();if(!store)return respond({error:"Store not found or not approved."},403);
