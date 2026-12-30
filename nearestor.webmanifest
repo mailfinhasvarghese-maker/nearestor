@@ -3,6 +3,8 @@
  "description":"Find nearby services, workers, shops and delivery on Nearestor.",
  "start_url":"/","scope":"/","display":"standalone","display_override":["standalone","minimal-ui"],
  "background_color":"#F7FAF9","theme_color":"#173C69",
- "icons":[{"src":"/assets/nearestor-logo.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}],
+ "icons":[
+  {"src":"/assets/nearestor-pwa-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}
+ ],
  "shortcuts":[{"name":"Browse categories","url":"/categories.html"},{"name":"My orders","url":"/orders.html"}]
 }
