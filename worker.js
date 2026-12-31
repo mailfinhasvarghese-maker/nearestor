@@ -148,11 +148,11 @@ async function calculateDeliveryQuotes(env, body) {
   ]);
   if(!pa||!da)throw new Error("Choose active pickup and destination Panchayats.");
   const route=await getDeliveryRoute(env,pickup,dropoff);
-  const samePanchayat=pickupPanchayat===dropoffPanchayat;
-  const partnerSql=samePanchayat
-    ? "SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? AND a.active=1 WHERE p.status='active' ORDER BY p.company_name"
-    : "SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a1 ON a1.partner_id=p.id AND a1.panchayat_id=? AND a1.active=1 JOIN delivery_partner_service_areas a2 ON a2.partner_id=p.id AND a2.panchayat_id=? AND a2.active=1 WHERE p.status='active' ORDER BY p.company_name";
-  const partners=await (samePanchayat?env.DB.prepare(partnerSql).bind(pickupPanchayat).all():env.DB.prepare(partnerSql).bind(pickupPanchayat,dropoffPanchayat).all());
+  // Partner ownership is determined only by the pickup local body.
+  // The destination local body is still validated and stored for routing/analytics,
+  // but it must not exclude the pickup area's delivery partner.
+  const partnerSql="SELECT DISTINCT p.id,p.company_name,p.phone FROM delivery_partners p JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? AND a.active=1 WHERE p.status='active' ORDER BY p.company_name";
+  const partners=await env.DB.prepare(partnerSql).bind(pickupPanchayat).all();
   const offers=[], rejected={weight:0,fragile:0,category:0,hours:0,pricing:0};
   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()), part=k=>parts.find(x=>x.type===k)?.value;
   const day=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(part("weekday")), minutes=Number(part("hour"))*60+Number(part("minute"));
@@ -175,7 +175,7 @@ async function calculateDeliveryQuotes(env, body) {
   offers.sort((a,b)=>a.price_inr-b.price_inr);
   let availability_message="";
   if(!offers.length){
-    if(!(partners.results||[]).length) availability_message="No active delivery partner is assigned to both selected Panchayats. Ask Nearestor support to check the partner's activation and service-area assignment.";
+    if(!(partners.results||[]).length) availability_message="No active delivery partner is assigned to the pickup Panchayat. Ask Nearestor support to check the partner's activation and pickup-area assignment.";
     else {
       const reasons=[];
       if(rejected.pricing)reasons.push("no active pricing band covers this road distance");
@@ -260,7 +260,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     await env.DB.prepare("UPDATE store_order_intents SET delivery_panchayat_id=? WHERE id=?").bind(destination.id,orderId).run();
     const body={pickup_lat:Number(order.store_latitude),pickup_lng:Number(order.store_longitude),dropoff_lat:Number(order.delivery_latitude),dropoff_lng:Number(order.delivery_longitude),pickup_panchayat_id:Number(pickup.id),dropoff_panchayat_id:Number(destination.id),weight_kg:1,category:"Other",fragile:false};
     // Only delivery partners actively assigned to the store's pickup Panchayat may receive this order.
-    // The quote engine additionally requires the same partner to cover the customer's destination Panchayat.
+    // The customer's destination Panchayat is recorded, but partner eligibility is based only on the store's pickup Panchayat.
     const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.id)).all();
     const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
