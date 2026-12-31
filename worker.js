@@ -166,7 +166,7 @@ async function calculateDeliveryQuotes(env, body, options={}) {
     ]);
     if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg)){rejected.weight++;continue;}
     if(fragile&&rules&&!Number(rules.accepts_fragile)){rejected.fragile++;continue;}
-    if(rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase())){rejected.category++;continue;}}
+    if(!options.skipCategoryFilter&&rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase())){rejected.category++;continue;}}
     if(hours&&(Number(hours.is_closed)||!hours.opens_at||!hours.closes_at||minutes<Number(hours.opens_at.slice(0,2))*60+Number(hours.opens_at.slice(3,5))||minutes>Number(hours.closes_at.slice(0,2))*60+Number(hours.closes_at.slice(3,5)))){rejected.hours++;continue;}
     const band=(bands.results||[]).find(b=>route.distance_km>=Number(b.min_distance_km)&&route.distance_km<=Number(b.max_distance_km));
     if(!band){rejected.pricing++;continue;}
@@ -257,7 +257,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.id)).all();
     const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
-    const quote=await calculateDeliveryQuotes(env,body,{trustPickupPanchayatId:true,pickupAreaOnly:true});
+    const quote=await calculateDeliveryQuotes(env,body,{trustPickupPanchayatId:true,pickupAreaOnly:true,skipCategoryFilter:true});
     const eligibleOffers=(quote.offers||[]).filter(offer=>assignedPartnerIds.has(Number(offer.partner_id)));
     if(!eligibleOffers.length){const partnerRows=await env.DB.prepare("SELECT p.id,p.company_name,p.status,a.active AS area_active FROM delivery_partners p LEFT JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? WHERE p.id IN ("+(Array.from(assignedPartnerIds).map(()=>"?").join(","))+")").bind(Number(pickup.id),...Array.from(assignedPartnerIds)).all();return {created:false,reason:"no_eligible_partner_quote: store pickup Panchayat "+String(pickup.panchayat_name||"unknown")+" (ID "+Number(pickup.id)+"); "+String(quote.availability_message||"No eligible quote returned")+". Assigned partner status: "+(partnerRows.results||[]).map(p=>String(p.company_name)+"="+String(p.status)+", service area active="+String(p.area_active)).join("; ")};}
     for(const offer of eligibleOffers){
