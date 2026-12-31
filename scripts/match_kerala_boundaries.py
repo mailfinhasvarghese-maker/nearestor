@@ -24,7 +24,9 @@ for i,f in enumerate(features):
  district=p.get("DistName") or p.get("District") or p.get("district") or ""
  code=p.get("lb_code") or p.get("LSGI_Code") or p.get("lsgi_code") or ""
  typ=p.get("Lsgd_Type") or p.get("local_auth") or ""
- d=norm(district); n=norm(name); candidates=bydistrict.get(d,[])\n expected_type="municipality" if "municip" in norm(typ) else "corporation" if "corpor" in norm(typ) else "grama_panchayat" if "grama" in norm(typ) or "panchayat" in norm(typ) else ""\n if expected_type: candidates=[r for r in candidates if r[4]==expected_type]
+ d=norm(district); n=norm(name); candidates=bydistrict.get(d,[])
+ expected_type="municipality" if "municip" in norm(typ) else "corporation" if "corpor" in norm(typ) else "grama_panchayat" if "grama" in norm(typ) or "panchayat" in norm(typ) else ""
+ if expected_type: candidates=[r for r in candidates if r[4]==expected_type]
  exact=[r for r in candidates if norm(r[2])==n]
  chosen=None; method=""
  if len(exact)==1: chosen=exact[0]; method="exact"
