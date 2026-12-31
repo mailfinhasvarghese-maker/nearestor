@@ -136,12 +136,15 @@ async function expireDeliveryOffers(env,partnerId,actorId){
   }
 }
 
-async function calculateDeliveryQuotes(env, body) {
+async function calculateDeliveryQuotes(env, body, options={}) {
   const pickup={lat:Number(body.pickup_lat),lng:Number(body.pickup_lng)}, dropoff={lat:Number(body.dropoff_lat),lng:Number(body.dropoff_lng)};
-  const pickupPanchayat=Number.parseInt(body.pickup_panchayat_id,10), dropoffPanchayat=Number.parseInt(body.dropoff_panchayat_id,10);
+  const pickupResolved=options.trustPickupPanchayatId?null:await resolveStoreOrderPanchayat(env,pickup.lat,pickup.lng);
+  const dropoffResolved=options.trustPickupPanchayatId?null:await resolveStoreOrderPanchayat(env,dropoff.lat,dropoff.lng);
+  const pickupPanchayat=options.trustPickupPanchayatId?Number.parseInt(body.pickup_panchayat_id,10):Number(pickupResolved?.id);
+  const dropoffPanchayat=options.trustPickupPanchayatId?Number.parseInt(body.dropoff_panchayat_id,10):Number(dropoffResolved?.id);
   const weight=Number(body.weight_kg), category=String(body.category||"").trim().slice(0,60), fragile=body.fragile===true;
   const valid=[pickup.lat,pickup.lng,dropoff.lat,dropoff.lng].every(Number.isFinite)&&Math.abs(pickup.lat)<=90&&Math.abs(dropoff.lat)<=90&&Math.abs(pickup.lng)<=180&&Math.abs(dropoff.lng)<=180;
-  if(!valid||!Number.isInteger(pickupPanchayat)||pickupPanchayat<1||!Number.isInteger(dropoffPanchayat)||dropoffPanchayat<1||!Number.isFinite(weight)||weight<=0||weight>100||!category) throw new Error("Enter valid pickup and destination locations, Panchayats, parcel weight and category.");
+  if(!valid||!Number.isInteger(pickupPanchayat)||pickupPanchayat<1||!Number.isInteger(dropoffPanchayat)||dropoffPanchayat<1||!Number.isFinite(weight)||weight<=0||weight>100||!category) throw new Error("Pickup or destination is outside the verified delivery Panchayat boundaries, or parcel details are invalid. Please choose a location inside a supported delivery area.");
   const [pa,da]=await Promise.all([
     env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(pickupPanchayat).first(),
     env.DB.prepare("SELECT id FROM delivery_panchayats WHERE id=? AND active=1").bind(dropoffPanchayat).first()
@@ -189,44 +192,37 @@ async function calculateDeliveryQuotes(env, body) {
   return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
 
-async function resolveStoreOrderPanchayat(env,latitude,longitude,addressHint){
-  if(!Number.isFinite(Number(latitude))||!Number.isFinite(Number(longitude)))return null;
-  const rows=await env.DB.prepare("SELECT id,panchayat_name,district FROM delivery_panchayats WHERE active=1").all();
-  const activeRows=rows.results||[];
-  const normalize=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  // Prefer an explicit Panchayat name supplied in the saved delivery address.
-  // This avoids depending solely on the reverse geocoder's choice of locality label.
-  const address=normalize(addressHint);
-  if(address){
-    const addressMatches=activeRows.filter(row=>{
-      const name=normalize(row.panchayat_name);
-      return name&&(" "+address+" ").includes(" "+name+" ");
-    });
-    if(addressMatches.length===1)return addressMatches[0];
+function pointInRing(point,ring){
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const xi=Number(ring[i]?.[0]),yi=Number(ring[i]?.[1]),xj=Number(ring[j]?.[0]),yj=Number(ring[j]?.[1]);
+    if(![xi,yi,xj,yj].every(Number.isFinite))continue;
+    const intersects=((yi>point.lat)!==(yj>point.lat))&&(point.lng<(xj-xi)*(point.lat-yi)/(yj-yi)+xi);
+    if(intersects)inside=!inside;
   }
-  const data=await geoapifyRequest(env,"/v1/geocode/reverse",{lat:String(latitude),lon:String(longitude),format:"json",limit:"1"});
-  const p=data.results?.[0]||data.features?.[0]?.properties;
-  if(!p)return null;
-  // Geoapify may label the same Kerala locality as a village, suburb,
-  // municipality or neighbourhood depending on the coordinate.
-  const names=[p.suburb,p.village,p.town,p.city,p.municipality,p.locality,p.hamlet,p.neighbourhood,p.quarter,p.name]
-    .filter(Boolean).map(normalize);
-  const districtCandidates=[p.state_district,p.district,p.city,p.county].filter(Boolean).map(normalize);
-  const matchesByName=activeRows.filter(row=>names.includes(normalize(row.panchayat_name)));
-  if(!matchesByName.length)return null;
-  // Apply district filtering only when the geocoder supplies a value that
-  // actually matches a district in our Panchayat directory. "county" can
-  // represent a taluk in some Indian geocoder responses, so it is not blindly
-  // treated as the district.
-  const knownDistricts=new Set(activeRows.map(row=>normalize(row.district)).filter(Boolean));
-  const matchingDistricts=districtCandidates.filter(name=>knownDistricts.has(name));
-  const matches=matchingDistricts.length
-    ? matchesByName.filter(row=>matchingDistricts.includes(normalize(row.district)))
-    : matchesByName;
-  if(matches.length===1)return matches[0];
-  // If a district label is present but inconsistent, accept a unique Panchayat
-  // name match rather than failing an otherwise unambiguous destination.
-  return matchesByName.length===1?matchesByName[0]:null;
+  return inside;
+}
+function pointInPolygon(point,polygon){
+  if(!Array.isArray(polygon)||!polygon.length||!pointInRing(point,polygon[0]))return false;
+  for(let i=1;i<polygon.length;i++)if(pointInRing(point,polygon[i]))return false;
+  return true;
+}
+function geometryContainsPoint(point,geometry){
+  if(!geometry||!Array.isArray(geometry.coordinates))return false;
+  if(geometry.type==="Polygon")return pointInPolygon(point,geometry.coordinates);
+  if(geometry.type==="MultiPolygon")return geometry.coordinates.some(polygon=>pointInPolygon(point,polygon));
+  return false;
+}
+async function resolveStoreOrderPanchayat(env,latitude,longitude){
+  const point={lat:Number(latitude),lng:Number(longitude)};
+  if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng)||Math.abs(point.lat)>90||Math.abs(point.lng)>180)return null;
+  const rows=await env.DB.prepare("SELECT p.id,p.panchayat_name,p.district,b.geometry_json FROM delivery_panchayat_boundaries b JOIN delivery_panchayats p ON p.id=b.panchayat_id WHERE b.verified=1 AND p.active=1").all();
+  const matches=[];
+  for(const row of rows.results||[]){
+    try{if(geometryContainsPoint(point,JSON.parse(row.geometry_json)))matches.push(row);}catch(error){console.error("Invalid verified Panchayat boundary",{panchayat_id:row.id});}
+  }
+  // Overlapping verified boundaries are ambiguous; never guess a local body.
+  return matches.length===1?matches[0]:null;
 }
 async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
   try{
@@ -264,7 +260,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.id)).all();
     const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
-    const quote=await calculateDeliveryQuotes(env,body);
+    const quote=await calculateDeliveryQuotes(env,body,{trustPickupPanchayatId:true});
     const eligibleOffers=(quote.offers||[]).filter(offer=>assignedPartnerIds.has(Number(offer.partner_id)));
     if(!eligibleOffers.length){const pickupName=await env.DB.prepare("SELECT panchayat_name FROM delivery_panchayats WHERE id=?").bind(Number(pickup.results[0].id)).first();const destinationName=await env.DB.prepare("SELECT panchayat_name FROM delivery_panchayats WHERE id=?").bind(Number(destination.id)).first();const partnerRows=await env.DB.prepare("SELECT p.id,p.company_name,p.status,a.active AS area_active FROM delivery_partners p LEFT JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? WHERE p.id IN ("+(Array.from(assignedPartnerIds).map(()=>"?").join(","))+")").bind(Number(pickup.results[0].id),...Array.from(assignedPartnerIds)).all();return {created:false,reason:"no_eligible_partner_quote: shop "+String(pickupName?.panchayat_name||"unknown")+" (ID "+Number(pickup.results[0].id)+"), customer "+String(destinationName?.panchayat_name||"unknown")+" (ID "+Number(destination.id)+"); "+String(quote.availability_message||"No eligible quote returned")+". Assigned partner status: "+(partnerRows.results||[]).map(p=>String(p.company_name)+"="+String(p.status)+", service area active="+String(p.area_active)).join("; ")};}
     for(const offer of eligibleOffers){
