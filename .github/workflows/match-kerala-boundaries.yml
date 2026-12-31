@@ -1,0 +1,25 @@
+name: Match Kerala boundary polygons to directory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/match-kerala-boundaries.yml'
+      - 'scripts/match_kerala_boundaries.py'
+      - 'migrations/0020_seed_kerala_local_body_directory.sql'
+permissions:
+  contents: read
+jobs:
+  match-boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download local-body boundary source
+        run: curl -fL --retry 3 "https://github.com/madpk/kerala-ward-map/raw/refs/heads/main/Kerala_ward_boundaries.zip" -o /tmp/kerala-boundaries.zip
+      - name: Match boundary features to directory rows
+        run: python3 scripts/match_kerala_boundaries.py /tmp/kerala-boundaries.zip migrations/0020_seed_kerala_local_body_directory.sql | tee boundary-match-report.txt
+      - name: Upload match report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kerala-boundary-match-report
+          path: boundary-match-report.txt
