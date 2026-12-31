@@ -6,7 +6,8 @@ on:
     paths:
       - '.github/workflows/match-kerala-boundaries.yml'
       - 'scripts/match_kerala_boundaries.py'
-      - 'migrations/0020_seed_kerala_local_body_directory.sql'\n      - 'worker.js'
+      - 'migrations/0020_seed_kerala_local_body_directory.sql'
+      - 'worker.js'
 permissions:
   contents: read
 jobs:
