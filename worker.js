@@ -1333,7 +1333,7 @@ export default {
           const feature=features[index]||{},props=feature.properties||{},geometry=feature.geometry;
           if(!geometry||!["Polygon","MultiPolygon"].includes(geometry.type)||!Array.isArray(geometry.coordinates)){invalid.push(index);continue;}
           const name=pick(props,["panchayat_name","panchayat","name","NAME","local_body","localbody","lsgi_name","LSG_NAME","LocalBody","LOCAL_BODY"]);
-          const district=pick(props,["district","DISTRICT","district_name","District_Name","dtname","DTNAME"]);
+          const district=pick(props,["district","DISTRICT","district_name","District_Name","DistName","dtname","DTNAME"]);
           if(!name){unmatched.push({feature:index,reason:"Panchayat name missing"});continue;}
           const matches=panchayats.filter(x=>norm(x.panchayat_name)===norm(name)&&(!district||norm(x.district)===norm(district)));
           if(matches.length!==1){unmatched.push({feature:index,name,district,reason:matches.length?"Ambiguous Panchayat match":"No active Panchayat match"});continue;}
