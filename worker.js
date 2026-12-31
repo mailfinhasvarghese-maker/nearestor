@@ -189,44 +189,53 @@ async function calculateDeliveryQuotes(env, body) {
   return {route,offers,availability_message,pickup_panchayat_id:pickupPanchayat,dropoff_panchayat_id:dropoffPanchayat,weight_kg:weight,category,fragile};
 }
 
-async function resolveStoreOrderPanchayat(env,latitude,longitude,addressHint){
-  if(!Number.isFinite(Number(latitude))||!Number.isFinite(Number(longitude)))return null;
-  const rows=await env.DB.prepare("SELECT id,panchayat_name,district FROM delivery_panchayats WHERE active=1").all();
-  const activeRows=rows.results||[];
-  const normalize=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  // Prefer an explicit Panchayat name supplied in the saved delivery address.
-  // This avoids depending solely on the reverse geocoder's choice of locality label.
-  const address=normalize(addressHint);
-  if(address){
-    const addressMatches=activeRows.filter(row=>{
-      const name=normalize(row.panchayat_name);
-      return name&&(" "+address+" ").includes(" "+name+" ");
-    });
-    if(addressMatches.length===1)return addressMatches[0];
+function pointOnSegment(lon,lat,a,b){
+  const ax=Number(a?.[0]),ay=Number(a?.[1]),bx=Number(b?.[0]),by=Number(b?.[1]);
+  if(![ax,ay,bx,by].every(Number.isFinite))return false;
+  const cross=(lon-ax)*(by-ay)-(lat-ay)*(bx-ax);
+  if(Math.abs(cross)>1e-10)return false;
+  return lon>=Math.min(ax,bx)-1e-10&&lon<=Math.max(ax,bx)+1e-10&&lat>=Math.min(ay,by)-1e-10&&lat<=Math.max(ay,by)+1e-10;
+}
+function pointInRing(lon,lat,ring){
+  if(!Array.isArray(ring)||ring.length<4)return false;
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const a=ring[j],b=ring[i];
+    if(pointOnSegment(lon,lat,a,b))return true;
+    const xi=Number(b?.[0]),yi=Number(b?.[1]),xj=Number(a?.[0]),yj=Number(a?.[1]);
+    if(![xi,yi,xj,yj].every(Number.isFinite))continue;
+    const intersects=((yi>lat)!==(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi)+xi);
+    if(intersects)inside=!inside;
   }
-  const data=await geoapifyRequest(env,"/v1/geocode/reverse",{lat:String(latitude),lon:String(longitude),format:"json",limit:"1"});
-  const p=data.results?.[0]||data.features?.[0]?.properties;
-  if(!p)return null;
-  // Geoapify may label the same Kerala locality as a village, suburb,
-  // municipality or neighbourhood depending on the coordinate.
-  const names=[p.suburb,p.village,p.town,p.city,p.municipality,p.locality,p.hamlet,p.neighbourhood,p.quarter,p.name]
-    .filter(Boolean).map(normalize);
-  const districtCandidates=[p.state_district,p.district,p.city,p.county].filter(Boolean).map(normalize);
-  const matchesByName=activeRows.filter(row=>names.includes(normalize(row.panchayat_name)));
-  if(!matchesByName.length)return null;
-  // Apply district filtering only when the geocoder supplies a value that
-  // actually matches a district in our Panchayat directory. "county" can
-  // represent a taluk in some Indian geocoder responses, so it is not blindly
-  // treated as the district.
-  const knownDistricts=new Set(activeRows.map(row=>normalize(row.district)).filter(Boolean));
-  const matchingDistricts=districtCandidates.filter(name=>knownDistricts.has(name));
-  const matches=matchingDistricts.length
-    ? matchesByName.filter(row=>matchingDistricts.includes(normalize(row.district)))
-    : matchesByName;
-  if(matches.length===1)return matches[0];
-  // If a district label is present but inconsistent, accept a unique Panchayat
-  // name match rather than failing an otherwise unambiguous destination.
-  return matchesByName.length===1?matchesByName[0]:null;
+  return inside;
+}
+function pointInPolygonCoordinates(lon,lat,rings){
+  if(!Array.isArray(rings)||!rings.length||!pointInRing(lon,lat,rings[0]))return false;
+  for(let i=1;i<rings.length;i++)if(pointInRing(lon,lat,rings[i]))return false;
+  return true;
+}
+function pointInLocalBodyGeometry(lon,lat,geometry){
+  if(!geometry||!Array.isArray(geometry.coordinates))return false;
+  if(geometry.type==="Polygon")return pointInPolygonCoordinates(lon,lat,geometry.coordinates);
+  if(geometry.type==="MultiPolygon")return geometry.coordinates.some(poly=>pointInPolygonCoordinates(lon,lat,poly));
+  return false;
+}
+async function resolveStoreOrderPanchayat(env,latitude,longitude){
+  const lat=Number(latitude),lon=Number(longitude);
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<6||lat>14||lon<74||lon>78)return null;
+  const rows=await env.DB.prepare("SELECT p.id,p.panchayat_name,p.district,b.geometry_json FROM delivery_panchayat_boundaries b JOIN delivery_panchayats p ON p.id=b.panchayat_id WHERE p.active=1 AND b.verified=1").all();
+  const matches=[];
+  for(const row of rows.results||[]){
+    try{
+      const geometry=JSON.parse(row.geometry_json);
+      if(pointInLocalBodyGeometry(lon,lat,geometry))matches.push({id:row.id,panchayat_name:row.panchayat_name,district:row.district});
+    }catch(error){
+      console.error("Invalid verified local-body boundary geometry",{panchayat_id:row.id});
+    }
+  }
+  // A coordinate must resolve to exactly one verified local-body polygon.
+  // Missing or overlapping boundaries fail safely; text/geocoder guesses are not used.
+  return matches.length===1?matches[0]:null;
 }
 async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
   try{
