@@ -279,7 +279,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
       return {created:true,request_id:requestId,partner:offer.company_name,fee_inr:offer.price_inr,status,dispatch};
     }
     return {created:false,reason:"partner_payout_not_configured"};
-  }catch(error){console.error("Automatic store delivery creation failed",{order_id:orderId,message:String(error?.message||error).slice(0,220)});return {created:false,reason:"automatic_delivery_unavailable"};}
+  }catch(error){const diagnostic=String(error?.message||error||"Unknown error").replace(/[\\r\\n]+/g," ").slice(0,220);console.error("Automatic store delivery creation failed",{order_id:orderId,message:diagnostic});return {created:false,reason:"automatic_delivery_unavailable",diagnostic};}
 }
 
 const LEGAL_POLICY_VERSION = "2026-12-28";
@@ -2499,7 +2499,7 @@ export default {
         if(owned.delivery_request_id)return respond({ok:true,already_created:true,request_id:owned.delivery_request_id});
         if(owned.status!=="ready_for_pickup")return respond({error:"Mark the order ready for pickup before arranging delivery."},409);
         const result=await createAutomaticStoreOrderDelivery(env,id,account.id);
-        if(!result.created)return respond({error:"Delivery could not be booked automatically.",reason:result.reason},409);
+        if(!result.created)return respond({error:"Delivery could not be booked automatically. Details: "+String(result.reason||"unknown_reason")+(result.diagnostic?" — "+String(result.diagnostic):""),reason:result.reason},409);
         return respond({ok:true,...result});
       }
       if (path === "/api/store/order-status" && request.method === "POST") {
