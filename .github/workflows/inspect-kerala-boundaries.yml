@@ -1,0 +1,19 @@
+name: Inspect Kerala local-body boundary dataset
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download K-SMART-derived boundary archive
+        run: curl -fL --retry 3 "https://github.com/madpk/kerala-ward-map/raw/refs/heads/main/Kerala_ward_boundaries.zip" -o /tmp/kerala-boundaries.zip
+      - name: Inspect local-body GeoJSON schema
+        run: python3 scripts/inspect_kerala_boundaries.py /tmp/kerala-boundaries.zip | tee boundary-inspection.txt
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kerala-local-body-boundary-inspection
+          path: boundary-inspection.txt
