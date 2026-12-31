@@ -136,6 +136,8 @@ async function expireDeliveryOffers(env,partnerId,actorId){
   }
 }
 
+const DEFAULT_ACCEPTED_PARCEL_CATEGORIES=["food","groceries","bakery","electronics","documents","clothing","stationery","flowers","gifts","hardware","household items","beauty","pet supplies","other"];
+
 async function calculateDeliveryQuotes(env, body, options={}) {
   const pickup={lat:Number(body.pickup_lat),lng:Number(body.pickup_lng)}, dropoff={lat:Number(body.dropoff_lat),lng:Number(body.dropoff_lng)};
   const pickupResolved=options.trustPickupPanchayatId?null:await resolveStoreOrderPanchayat(env,pickup.lat,pickup.lng);
@@ -166,7 +168,7 @@ async function calculateDeliveryQuotes(env, body, options={}) {
     ]);
     if(rules?.max_weight_kg&&weight>Number(rules.max_weight_kg)){rejected.weight++;continue;}
     if(fragile&&rules&&!Number(rules.accepts_fragile)){rejected.fragile++;continue;}
-    if(!options.skipCategoryFilter&&rules?.accepted_categories_json){let accepted=[];try{accepted=JSON.parse(rules.accepted_categories_json)||[]}catch{} if(accepted.length&&!accepted.some(x=>String(x).toLowerCase()===category.toLowerCase())){rejected.category++;continue;}}
+    if(!options.skipCategoryFilter){let accepted=DEFAULT_ACCEPTED_PARCEL_CATEGORIES;try{const configured=JSON.parse(rules?.accepted_categories_json||"[]");if(Array.isArray(configured)&&configured.length)accepted=configured;}catch{} if(!accepted.some(x=>String(x).trim().toLowerCase()===category.toLowerCase())){rejected.category++;continue;}}
     if(hours&&(Number(hours.is_closed)||!hours.opens_at||!hours.closes_at||minutes<Number(hours.opens_at.slice(0,2))*60+Number(hours.opens_at.slice(3,5))||minutes>Number(hours.closes_at.slice(0,2))*60+Number(hours.closes_at.slice(3,5)))){rejected.hours++;continue;}
     const band=(bands.results||[]).find(b=>route.distance_km>=Number(b.min_distance_km)&&route.distance_km<=Number(b.max_distance_km));
     if(!band){rejected.pricing++;continue;}
@@ -257,7 +259,7 @@ async function createAutomaticStoreOrderDelivery(env,orderId,actorId){
     const assignedPartners=await env.DB.prepare("SELECT DISTINCT partner_id FROM delivery_partner_service_areas WHERE panchayat_id=? AND active=1").bind(Number(pickup.id)).all();
     const assignedPartnerIds=new Set((assignedPartners.results||[]).map(row=>Number(row.partner_id)));
     if(!assignedPartnerIds.size)return {created:false,reason:"no_partner_assigned_to_store_panchayat"};
-    const quote=await calculateDeliveryQuotes(env,body,{trustPickupPanchayatId:true,pickupAreaOnly:true,skipCategoryFilter:true});
+    const quote=await calculateDeliveryQuotes(env,body,{trustPickupPanchayatId:true,pickupAreaOnly:true});
     const eligibleOffers=(quote.offers||[]).filter(offer=>assignedPartnerIds.has(Number(offer.partner_id)));
     if(!eligibleOffers.length){const partnerRows=await env.DB.prepare("SELECT p.id,p.company_name,p.status,a.active AS area_active FROM delivery_partners p LEFT JOIN delivery_partner_service_areas a ON a.partner_id=p.id AND a.panchayat_id=? WHERE p.id IN ("+(Array.from(assignedPartnerIds).map(()=>"?").join(","))+")").bind(Number(pickup.id),...Array.from(assignedPartnerIds)).all();return {created:false,reason:"no_eligible_partner_quote: store pickup Panchayat "+String(pickup.panchayat_name||"unknown")+" (ID "+Number(pickup.id)+"); "+String(quote.availability_message||"No eligible quote returned")+". Assigned partner status: "+(partnerRows.results||[]).map(p=>String(p.company_name)+"="+String(p.status)+", service area active="+String(p.area_active)).join("; ")};}
     for(const offer of eligibleOffers){
@@ -1785,7 +1787,7 @@ export default {
           env.DB.prepare("SELECT max_weight_kg,max_length_cm,max_width_cm,max_height_cm,accepted_categories_json,prohibited_items_text,accepts_fragile,special_handling_text FROM delivery_partner_parcel_rules WHERE partner_id=?").bind(partnerId).first(),
           env.DB.prepare("SELECT cancellation_fee_requested,cancellation_fee_accepted,cancellation_fee_assigned,cancellation_fee_picked_up,cancellation_fee_out_for_delivery,terms_text FROM delivery_partner_policies WHERE partner_id=?").bind(partnerId).first()
         ]);
-        return respond({partner,role:access.membership.role,team:team.results||[],service_areas:areas.results||[],available_panchayats:panchayats.results||[],hours:hours.results||[],pricing:pricing.results||[],parcel_rules:parcelRules||null,policies:policies||null});
+        const parcelDefaults={max_weight_kg:null,max_length_cm:null,max_width_cm:null,max_height_cm:null,accepted_categories_json:JSON.stringify(DEFAULT_ACCEPTED_PARCEL_CATEGORIES),prohibited_items_text:"",accepts_fragile:0,special_handling_text:""};const effectiveParcelRules=parcelRules&&JSON.parse(parcelRules.accepted_categories_json||"[]").length?parcelRules:{...(parcelRules||{}),...parcelDefaults};return respond({partner,role:access.membership.role,team:team.results||[],service_areas:areas.results||[],available_panchayats:panchayats.results||[],hours:hours.results||[],pricing:pricing.results||[],parcel_rules:effectiveParcelRules,policies:policies||null});
       }
       if (path === "/api/delivery/profile" && request.method === "PATCH") {
         const access=await getDeliveryMembership(request,env.DB);
