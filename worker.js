@@ -1335,11 +1335,18 @@ export default {
           const name=pick(props,["panchayat_name","panchayat","name","NAME","local_body","localbody","lsgi_name","LSG_NAME","LocalBody","LOCAL_BODY"]);
           const district=pick(props,["district","DISTRICT","district_name","District_Name","DistName","dtname","DTNAME"]);
           if(!name){unmatched.push({feature:index,reason:"Panchayat name missing"});continue;}
-          const matches=panchayats.filter(x=>norm(x.panchayat_name)===norm(name)&&(!district||norm(x.district)===norm(district)));
-          if(matches.length!==1){unmatched.push({feature:index,name,district,reason:matches.length?"Ambiguous Panchayat match":"No active Panchayat match"});continue;}
+          const candidates=panchayats.filter(x=>!district||norm(x.district)===norm(district));
+          const target=norm(name);
+          const similarity=(a,b)=>{a=norm(a);b=norm(b);if(a===b)return 1;if(!a||!b)return 0;const prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let diag=prev[0];prev[0]=i;for(let j=1;j<=b.length;j++){const above=prev[j],cost=a[i-1]===b[j-1]?0:1;prev[j]=Math.min(prev[j]+1,prev[j-1]+1,diag+cost);diag=above;}}return 1-prev[b.length]/Math.max(a.length,b.length);};
+          const ranked=candidates.map(x=>({row:x,score:similarity(target,x.panchayat_name)})).sort((a,b)=>b.score-a.score);
+          const exact=ranked.filter(x=>x.score===1);
+          let selected=exact.length===1?exact[0]:null;
+          if(exact.length>1){unmatched.push({feature:index,name,district,reason:"Ambiguous exact Panchayat match"});continue;}
+          if(!selected&&ranked.length&&ranked[0].score>=0.86&&(ranked.length===1||ranked[0].score-ranked[1].score>=0.06))selected=ranked[0];
+          if(!selected){unmatched.push({feature:index,name,district,reason:"No safe unique Panchayat match"});continue;}
           const geometryJson=JSON.stringify(geometry);
           if(geometryJson.length>2000000){invalid.push(index);continue;}
-          await env.DB.prepare("INSERT INTO delivery_panchayat_boundaries (panchayat_id,geometry_json,source,source_version,verified,updated_at) VALUES (?,?,?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(panchayat_id) DO UPDATE SET geometry_json=excluded.geometry_json,source=excluded.source,source_version=excluded.source_version,verified=0,updated_at=CURRENT_TIMESTAMP").bind(matches[0].id,geometryJson,String(body.source||"admin_geojson").slice(0,160),String(body.source_version||"").slice(0,120)).run();
+          await env.DB.prepare("INSERT INTO delivery_panchayat_boundaries (panchayat_id,geometry_json,source,source_version,verified,updated_at) VALUES (?,?,?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(panchayat_id) DO UPDATE SET geometry_json=excluded.geometry_json,source=excluded.source,source_version=excluded.source_version,verified=0,updated_at=CURRENT_TIMESTAMP").bind(selected.row.id,geometryJson,String(body.source||"admin_geojson").slice(0,160),String(body.source_version||"").slice(0,120)).run();
           imported++;
         }
         return respond({ok:true,features_received:features.length,imported,unmatched,invalid_features:invalid,requires_verification:true,message:"Imported boundaries remain unverified until an administrator reviews and verifies each Panchayat."},200);
