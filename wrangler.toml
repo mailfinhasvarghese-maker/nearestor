@@ -4,7 +4,7 @@ main = "worker.js"
 compatibility_date = "2026-10-21"
 
 [vars]
-VAPID_PUBLIC_KEY = "BGSPWCgYy48Sk7PSMAvDigkPzrmseXAW2sS_AfT31nzyq47pYyBqmfGn6EU5VKwc9UC52aR-szzhvaDFwchqk28"
+VAPID_PUBLIC_KEY = "BBz9SMiA_Qi3HXJ0Fjc_EPqMStGC0Xl7MSpbgiwjngnE-VVP3UFbK1Np2IHCYrtYsrTXC5SOXP7kzBmkdZup-p8"
 
 # Preserve dashboard-managed variables during Wrangler deployments.
 keep_vars = true
