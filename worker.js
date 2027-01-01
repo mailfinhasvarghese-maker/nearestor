@@ -11,6 +11,33 @@ function randomToken() {
   crypto.getRandomValues(bytes);
   return tokenText(bytes);
 }
+
+function pushB64(bytes){let raw="";for(const b of bytes)raw+=String.fromCharCode(b);return btoa(raw).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
+function pushJson(value){return pushB64(encoder.encode(JSON.stringify(value)));}
+function pushDecode(value){const s=String(value).replace(/-/g,"+").replace(/_/g,"/");const raw=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+async function pushVapidAuth(endpoint,env){
+ const publicKey=String(env.VAPID_PUBLIC_KEY||""),privateKey=String(env.VAPID_PRIVATE_KEY||"");
+ if(!publicKey||!privateKey)throw new Error("VAPID credentials missing");
+ const raw=pushDecode(publicKey),jwk={kty:"EC",crv:"P-256",x:pushB64(raw.slice(1,33)),y:pushB64(raw.slice(33,65)),d:privateKey,ext:true,key_ops:["sign"]};
+ const key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+ const input=pushJson({typ:"JWT",alg:"ES256"})+"."+pushJson({aud:new URL(endpoint).origin,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:legal@nearestor.com"});
+ const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,encoder.encode(input));
+ return "vapid t="+input+"."+pushB64(new Uint8Array(sig))+", k="+publicKey;
+}
+async function dispatchPendingPushNotifications(env){
+ if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
+ const rows=await env.DB.prepare("SELECT n.id,s.id AS subscription_id,s.endpoint FROM notifications n JOIN push_subscriptions s ON s.account_id=n.account_id WHERE n.push_sent_at IS NULL ORDER BY n.id,s.id LIMIT 200").all();
+ const sent=new Set(),failed=new Set(),expired=new Set();
+ for(const row of rows.results||[]){
+  try{const response=await fetch(row.endpoint,{method:"POST",headers:{Authorization:await pushVapidAuth(row.endpoint,env),TTL:"60",Urgency:"high","Content-Length":"0"}});
+   if(response.status===404||response.status===410){expired.add(row.subscription_id);continue;}
+   if(!response.ok)throw new Error("Push service HTTP "+response.status);sent.add(row.id);
+  }catch(error){failed.add(row.id);console.warn("Web Push failed",row.id,String(error?.message||error).slice(0,140));}
+ }
+ for(const id of expired)await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(id).run();
+ for(const id of sent)if(!failed.has(id))await env.DB.prepare("UPDATE notifications SET push_sent_at=CURRENT_TIMESTAMP WHERE id=? AND push_sent_at IS NULL").bind(id).run();
+}
+
 async function hashText(value) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
   return tokenText(new Uint8Array(digest));
@@ -1117,6 +1144,27 @@ export default {
         const object=await env.IMAGES.get("category-icons/"+iconId);
         if(!object) return new Response("Image not found.",{status:404,headers:{"Cache-Control":"public, max-age=300"}});
         return new Response(object.body,{status:200,headers:{"Content-Type":object.httpMetadata?.contentType||"image/png","Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"}});
+      }
+
+
+      if(path==="/api/push/public-key"&&request.method==="GET"){
+        if(!env.VAPID_PUBLIC_KEY)return respond({error:"Push notifications are not configured yet."},503);
+        return respond({public_key:env.VAPID_PUBLIC_KEY});
+      }
+      if(path==="/api/push/subscribe"&&request.method==="POST"){
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json().catch(()=>({})),sub=body.subscription||{};
+        const endpoint=String(sub.endpoint||"").trim(),p256dh=String(sub.keys?.p256dh||""),auth=String(sub.keys?.auth||"");
+        if(!endpoint.startsWith("https://")||endpoint.length>2048||!p256dh||!auth)return respond({error:"A valid browser push subscription is required."},400);
+        await env.DB.prepare("INSERT INTO push_subscriptions(account_id,endpoint,p256dh,auth,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(endpoint) DO UPDATE SET account_id=excluded.account_id,p256dh=excluded.p256dh,auth=excluded.auth,updated_at=CURRENT_TIMESTAMP").bind(account.id,endpoint,p256dh,auth).run();
+        return respond({ok:true,enabled:true});
+      }
+      if(path==="/api/push/unsubscribe"&&request.method==="POST"){
+        const account=await getAccount(request,env.DB);if(!account)return respond({error:"Please sign in."},401);
+        const body=await request.json().catch(()=>({})),endpoint=String(body.endpoint||"");
+        if(!endpoint)return respond({error:"Push endpoint is required."},400);
+        await env.DB.prepare("DELETE FROM push_subscriptions WHERE account_id=? AND endpoint=?").bind(account.id,endpoint).run();
+        return respond({ok:true,enabled:false});
       }
 
       // In-app notifications for the signed-in account (rows come from migration 0007 triggers).
@@ -2803,5 +2851,6 @@ export default {
     const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
     const due=await env.DB.prepare("SELECT o.id,s.account_id FROM store_order_intents o JOIN store_profiles s ON s.id=o.store_id WHERE o.status='stock_arranging' AND o.stock_customer_response='agreed' AND o.stock_reminder_sent_at IS NULL AND date(o.stock_expected_date,'-1 day')<=date(?)").bind(today).all();
     for(const row of due.results||[]){const result=await env.DB.prepare("UPDATE store_order_intents SET stock_reminder_sent_at=CURRENT_TIMESTAMP WHERE id=? AND stock_reminder_sent_at IS NULL").bind(row.id).run();if(result.meta.changes&&row.account_id)await env.DB.prepare("INSERT INTO notifications(account_id,kind,ref_id,status,link) VALUES (?,'store_stock_reminder',?,'due_tomorrow','/store/dashboard/')").bind(row.account_id,row.id).run();}
+    try{await dispatchPendingPushNotifications(env);}catch(error){console.error('Web Push dispatch failed',String(error?.message||error).slice(0,180));}
   },
 };
