@@ -198,7 +198,7 @@
   panel.replaceChildren();
   const add=(tag,text,cls)=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;panel.appendChild(node);return node;};
   add('strong',t.title);
-  const pushControl=add('button',Notification.permission==='granted'?'Enable notifications on this device':'Turn on phone notifications','nz-push-enable');
+  const pushControl=add('button',(typeof Notification!=='undefined'&&Notification.permission==='granted')?'Enable notifications on this device':'Turn on phone notifications','nz-push-enable');
   pushControl.type='button';pushControl.style.cssText='display:block;width:100%;margin:10px 0;padding:10px;border:1px solid #20b486;border-radius:10px;background:#e8f6f1;color:#173c69;font-weight:700;cursor:pointer';
   pushControl.addEventListener('click',async()=>{
    pushControl.disabled=true;pushControl.textContent='Enabling…';
