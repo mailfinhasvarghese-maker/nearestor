@@ -198,6 +198,28 @@
   panel.replaceChildren();
   const add=(tag,text,cls)=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;panel.appendChild(node);return node;};
   add('strong',t.title);
+  const pushControl=add('button',Notification.permission==='granted'?'Enable notifications on this device':'Turn on phone notifications','nz-push-enable');
+  pushControl.type='button';pushControl.style.cssText='display:block;width:100%;margin:10px 0;padding:10px;border:1px solid #20b486;border-radius:10px;background:#e8f6f1;color:#173c69;font-weight:700;cursor:pointer';
+  pushControl.addEventListener('click',async()=>{
+   pushControl.disabled=true;pushControl.textContent='Enabling…';
+   try{
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))throw new Error('Push notifications are not supported by this browser.');
+    const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+    if(permission!=='granted')throw new Error('Notification permission was not granted.');
+    const session=sessions()[0];if(!session)throw new Error('Please sign in first.');
+    const keyResponse=await fetch(API+'/api/push/public-key',{headers:{Authorization:'Bearer '+session}});
+    const keyData=await keyResponse.json();if(!keyResponse.ok)throw new Error(keyData.error||'Push setup is not available yet.');
+    const keyText=keyData.public_key.replace(/-/g,'+').replace(/_/g,'/');
+    const key=Uint8Array.from(atob(keyText+'='.repeat((4-keyText.length%4)%4)),c=>c.charCodeAt(0));
+    const registration=await navigator.serviceWorker.ready;
+    let subscription=await registration.pushManager.getSubscription();
+    if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    const saved=await fetch(API+'/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session},body:JSON.stringify({subscription:subscription.toJSON()})});
+    const savedData=await saved.json();if(!saved.ok)throw new Error(savedData.error||'Could not save this device.');
+    pushControl.textContent='Notifications enabled on this device';
+   }catch(error){pushControl.disabled=false;pushControl.textContent='Turn on phone notifications';alert(error.message);}
+  });
+
   if(!sessions().length){add('p',t.signin);return;}
   if(!items.length){add('p',state==='failed'?t.failed:t.empty);return;}
   items.forEach(n=>{
