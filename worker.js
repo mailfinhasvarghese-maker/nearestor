@@ -12,7 +12,7 @@ function randomToken() {
   return tokenText(bytes);
 }
 
-function pushB64(bytes){let raw="";for(const b of bytes)raw+=String.fromCharCode(b);return btoa(raw).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
+function pushB64(bytes){let raw="";for(const b of bytes)raw+=String.fromCharCode(b);return btoa(raw).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
 function pushJson(value){return pushB64(encoder.encode(JSON.stringify(value)));}
 function pushDecode(value){const s=String(value).replace(/-/g,"+").replace(/_/g,"/");const raw=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
 async function pushVapidAuth(endpoint,env){
