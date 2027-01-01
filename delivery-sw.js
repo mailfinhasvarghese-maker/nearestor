@@ -1,4 +1,4 @@
-const CACHE="nearestor-app-shell-v6";
+const CACHE="nearestor-app-shell-v7";
 const SHELL=["/","/index.html","/categories.html","/account.html","/orders.html","/delivery-login.html","/delivery-partner-login.html","/delivery-account-switch.html","/delivery-partner.html","/delivery-person.html","/delivery-operations.html","/nearestor.webmanifest","/delivery-app.webmanifest","/assets/nearestor-logo.svg","/assets/site-header.js?v=12","/assets/site-header.css?v=17","/delivery-offline.html","/offline.html"];
 const DELIVERY_PATH=/^\/delivery-(login|partner-login|account-switch|partner|person|operations|offline)\.html$/;
 self.addEventListener("install",event=>{event.waitUntil(caches.open(CACHE).then(async cache=>{await Promise.allSettled(SHELL.map(async path=>{try{const response=await fetch(path,{cache:"reload"});if(response.ok)await cache.put(path,response);}catch(error){console.warn("Nearestor shell asset unavailable:",path);}}));}).then(()=>self.skipWaiting()));});
